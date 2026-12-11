@@ -9,10 +9,10 @@ final class WeatherAggregatorService {
 
     private init() {}
 
-    func fetchDashboard(for city: SavedCity, mode: DataSourceMode) async throws -> WeatherDashboard {
+    func fetchDashboard(for city: SavedCity, mode: DataSourceMode, customCaiyunToken: String = "") async throws -> WeatherDashboard {
         switch mode {
         case .caiyunOnly:
-            let cy = try await caiyun.fetchWeather(latitude: city.latitude, longitude: city.longitude)
+            let cy = try await caiyun.fetchWeather(latitude: city.latitude, longitude: city.longitude, customToken: customCaiyunToken)
             return try buildCaiyunPrimaryDashboard(city: city, caiyun: cy, xiaomi: nil)
 
         case .xiaomiOnly:
@@ -20,7 +20,7 @@ final class WeatherAggregatorService {
             return try buildXiaomiOnlyDashboard(city: city, raw: mi)
 
         case .caiyunFirst:
-            async let cyTask: CaiyunFetchResult? = try? await caiyun.fetchWeather(latitude: city.latitude, longitude: city.longitude)
+            async let cyTask: CaiyunFetchResult? = try? await caiyun.fetchWeather(latitude: city.latitude, longitude: city.longitude, customToken: customCaiyunToken)
             async let miTask: XiaomiWeatherResponse? = try? await xiaomi.fetchRawWeather(for: city)
             let (cyRes, miRes) = await (cyTask, miTask)
 
@@ -31,7 +31,7 @@ final class WeatherAggregatorService {
                 return try buildXiaomiOnlyDashboard(city: city, raw: miRes)
             }
             // 两路都失败时抛出真实主源错误
-            let cyRetry = try await caiyun.fetchWeather(latitude: city.latitude, longitude: city.longitude)
+            let cyRetry = try await caiyun.fetchWeather(latitude: city.latitude, longitude: city.longitude, customToken: customCaiyunToken)
             return try buildCaiyunPrimaryDashboard(city: city, caiyun: cyRetry, xiaomi: nil)
         }
     }
@@ -79,8 +79,35 @@ final class WeatherAggregatorService {
             MinutePoint(id: idx, intensity: max(0, val.value ?? 0))
         }
         let hasRain2h = minutePoints.contains { $0.intensity > 0.03 }
+        let rainCountdown = computeRainCountdown(points: minutePoints, isSnow: condition.animation == .snow)
         let nearestDistRaw = rt.precipitation?.nearest?.distance?.value
         let nearestDist: Double? = (nearestDistRaw ?? 9999) < 500 ? nearestDistRaw : nil
+        let dayPhase = computeDayPhase(date: now, sunrise: todaySunrise, sunset: todaySunset, isNightFallback: isNightNow)
+
+        // 双源对照快照（供用户同屏对比彩云 vs 小米气象局）
+        let comparison: SourceComparisonSnapshot? = {
+            guard let miCur = mi?.current else { return nil }
+            let cyEntry = ProviderComparisonEntry(
+                providerLabel: "\(channel.rawValue) (公里级格点)",
+                temperature: temp,
+                feelsLike: rt.apparentTemperature?.value,
+                conditionName: condition.name,
+                humidity: rt.humidity?.value.map { Int(($0 * 100.0).rounded()) },
+                windSpeed: rt.wind?.speed?.value,
+                aqi: rt.airQuality?.aqi?.chn?.value
+            )
+            let miCond = WeatherConditionInfo.from(code: miCur.weather?.value)
+            let miEntry = ProviderComparisonEntry(
+                providerLabel: "小米聚合 (区县气象局)",
+                temperature: miCur.temperature?.value?.value,
+                feelsLike: miCur.feelsLike?.value?.value,
+                conditionName: miCond.name,
+                humidity: miCur.humidity?.value?.value.map { Int($0.rounded()) },
+                windSpeed: miCur.wind?.speed?.value?.value,
+                aqi: mi?.aqi?.aqi?.value
+            )
+            return SourceComparisonSnapshot(caiyun: cyEntry, xiaomi: miEntry)
+        }()
 
         // 4. 空气质量（优先彩云，缺失则回落小米 CNEMC）
         let cyAQ = rt.airQuality
@@ -283,6 +310,7 @@ final class WeatherAggregatorService {
             windDirection: rt.wind?.direction?.value,
             condition: condition,
             isNight: isNightNow,
+            dayPhase: dayPhase,
             forecastKeypoint: result.forecastKeypoint ?? result.hourly?.description,
             todayMax: dailyPoints.first?.tempMax,
             todayMin: dailyPoints.first?.tempMin,
@@ -291,6 +319,7 @@ final class WeatherAggregatorService {
             yesterdayMax: yesterdayMax,
             yesterdayMin: yesterdayMin,
             minutelyDescription: result.minutely?.description ?? result.forecastKeypoint,
+            rainCountdownHeadline: rainCountdown,
             minutelyDistanceKm: nearestDist,
             minutelyPoints: minutePoints,
             hasRainInNext2Hours: hasRain2h,
@@ -313,7 +342,8 @@ final class WeatherAggregatorService {
             comfortDesc: comfort,
             coldRiskDesc: coldRisk,
             sourceNames: sourceNames,
-            attribution: attribution
+            attribution: attribution,
+            comparison: comparison
         )
     }
 
@@ -402,6 +432,8 @@ final class WeatherAggregatorService {
         let rawMinutes = raw.minutely?.precipitation?.value ?? []
         let minutePoints = rawMinutes.prefix(120).enumerated().map { MinutePoint(id: $0.offset, intensity: max(0, $0.element.value ?? 0)) }
         let hasRain2h = minutePoints.contains { $0.intensity > 0.03 }
+        let rainCountdown = computeRainCountdown(points: minutePoints, isSnow: condition.animation == .snow)
+        let dayPhase = computeDayPhase(date: now, sunrise: todaySunrise, sunset: todaySunset, isNightFallback: isNightNow)
         let minDesc = raw.minutely?.precipitation?.description
             ?? raw.minutely?.probability?.probabilityDescV2
             ?? raw.minutely?.probability?.probabilityDesc
@@ -463,6 +495,7 @@ final class WeatherAggregatorService {
             windDirection: current.wind?.direction?.value?.value,
             condition: condition,
             isNight: isNightNow,
+            dayPhase: dayPhase,
             forecastKeypoint: minDesc,
             todayMax: dailyPoints.first?.tempMax,
             todayMin: dailyPoints.first?.tempMin,
@@ -471,6 +504,7 @@ final class WeatherAggregatorService {
             yesterdayMax: raw.yesterday?.tempMax?.value,
             yesterdayMin: raw.yesterday?.tempMin?.value,
             minutelyDescription: minDesc,
+            rainCountdownHeadline: rainCountdown,
             minutelyDistanceKm: raw.minutely?.precipitation?.kmNum?.value,
             minutelyPoints: minutePoints,
             hasRainInNext2Hours: hasRain2h,
@@ -493,7 +527,8 @@ final class WeatherAggregatorService {
             comfortDesc: nil,
             coldRiskDesc: nil,
             sourceNames: ["小米天气", "气象局", "彩云天气"],
-            attribution: attribution
+            attribution: attribution,
+            comparison: nil
         )
     }
 
@@ -639,6 +674,69 @@ final class WeatherAggregatorService {
         }
         let hour = cal.component(.hour, from: date)
         return hour < 6 || hour >= 19
+    }
+
+    private func computeDayPhase(date: Date, sunrise: Date?, sunset: Date?, isNightFallback: Bool) -> DayPhase {
+        let cal = Calendar.current
+        let nowMin = cal.component(.hour, from: date) * 60 + cal.component(.minute, from: date)
+        if let sr = sunrise, let ss = sunset {
+            let srMin = cal.component(.hour, from: sr) * 60 + cal.component(.minute, from: sr)
+            let ssMin = cal.component(.hour, from: ss) * 60 + cal.component(.minute, from: ss)
+            if abs(nowMin - srMin) <= 45 { return .dawn }
+            if abs(nowMin - ssMin) <= 45 { return .dusk }
+            return (nowMin < srMin || nowMin > ssMin) ? .night : .day
+        }
+        if isNightFallback { return .night }
+        if nowMin >= 330 && nowMin <= 420 { return .dawn }
+        if nowMin >= 1020 && nowMin <= 1110 { return .dusk }
+        return .day
+    }
+
+    /// 分析 120 分钟降水数组，输出精准“几分钟后开始/几分钟后渐停”倒计时提示
+    private func computeRainCountdown(points: [MinutePoint], isSnow: Bool) -> String? {
+        let threshold = 0.031
+        let wetIndices = points.filter { $0.intensity > threshold }.map(\.id)
+        guard let firstWet = wetIndices.first else { return nil }
+
+        let peak = points.map(\.intensity).max() ?? 0
+        let noun: String = {
+            if isSnow {
+                return peak >= 0.35 ? "大雪" : (peak >= 0.15 ? "中雪" : "小雪")
+            }
+            if peak >= 0.48 { return "暴雨" }
+            if peak >= 0.35 { return "大雨" }
+            if peak >= 0.25 { return "中雨" }
+            return "小雨"
+        }()
+
+        if firstWet <= 2 {
+            // 正在降水：寻找连续停止点（连续 5 分钟无降水）
+            var stopMinute: Int?
+            var dryStreak = 0
+            for pt in points where pt.id > firstWet {
+                if pt.intensity <= threshold {
+                    dryStreak += 1
+                    if dryStreak >= 5 {
+                        stopMinute = max(1, pt.id - dryStreak + 1)
+                        break
+                    }
+                } else {
+                    dryStreak = 0
+                }
+            }
+            if let stop = stopMinute {
+                return "正在下\(noun)，预计约 \(stop) 分钟后渐停"
+            }
+            return "正在下\(noun)，未来 2 小时仍将持续"
+        } else {
+            // 即将开始降水：计算持续时长
+            let lastWet = wetIndices.last ?? firstWet
+            let duration = max(5, lastWet - firstWet + 1)
+            if duration >= 100 {
+                return "约 \(firstWet) 分钟后开始\(noun)，并将持续至 2 小时后"
+            }
+            return "约 \(firstWet) 分钟后开始\(noun)，预计持续约 \(duration) 分钟"
+        }
     }
 
     private func mapXiaomiSource(_ raw: String?) -> SourceProviderKind {

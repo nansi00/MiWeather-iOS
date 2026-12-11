@@ -65,6 +65,22 @@ jobs:
           path: build/MiWeather-unsigned.ipa
           retention-days: 30
 
+      - name: Sync latest IPA to raw mirror branch
+        run: |
+          VERSION=$(grep 'MARKETING_VERSION:' project.yml | head -n 1 | awk -F'"' '{print $2}')
+          [ -z "$VERSION" ] && VERSION="latest"
+          mkdir -p /tmp/ipa-branch
+          cp build/MiWeather-unsigned.ipa "/tmp/ipa-branch/MiWeather-v${VERSION}.ipa"
+          cp build/MiWeather-unsigned.ipa "/tmp/ipa-branch/MiWeather-latest.ipa"
+          cd /tmp/ipa-branch
+          git init
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ipa
+          git add .
+          git commit -m "dist: MiWeather v${VERSION} unsigned IPA"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ipa
+
       - name: Create GitHub Release on Tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2

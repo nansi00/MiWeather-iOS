@@ -1,12 +1,14 @@
 import Foundation
 import SwiftUI
 import MapKit
+import WidgetKit
 
 @MainActor
 final class WeatherViewModel: ObservableObject {
     @Published var cities: [SavedCity] = []
     @Published var selectedCityID: String = ""
     @Published var sourceMode: DataSourceMode = .caiyunFirst
+    @Published var customCaiyunToken: String = ""
     @Published var dashboards: [String: WeatherDashboard] = [:]
     @Published var loadingCityIDs: Set<String> = []
     @Published var errorMessages: [String: String] = [:]
@@ -17,6 +19,7 @@ final class WeatherViewModel: ObservableObject {
     private let aggregator = WeatherAggregatorService.shared
     private let xiaomi = XiaomiWeatherService.shared
     private let store = CityStore.shared
+    private let cacheStore = SharedSnapshotStore.shared
     private var didInitialBootstrap = false
 
     init() {
@@ -24,6 +27,14 @@ final class WeatherViewModel: ObservableObject {
         self.cities = saved
         self.selectedCityID = saved.first?.id ?? SavedCity.defaultBeijing.id
         self.sourceMode = store.loadSourceMode()
+        self.customCaiyunToken = store.loadCustomCaiyunToken()
+
+        // 冷启动 0 秒出画面：立即从磁盘加载缓存快照
+        for city in saved {
+            if let cached = cacheStore.loadDashboard(for: city.id) {
+                self.dashboards[city.id] = cached
+            }
+        }
     }
 
     var currentCity: SavedCity {
@@ -46,7 +57,13 @@ final class WeatherViewModel: ObservableObject {
         guard sourceMode != mode else { return }
         sourceMode = mode
         store.saveSourceMode(mode)
-        dashboards.removeAll()
+        await refreshCity(currentCity)
+    }
+
+    func updateCustomCaiyunToken(_ token: String) async {
+        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        customCaiyunToken = trimmed
+        store.saveCustomCaiyunToken(trimmed)
         await refreshCity(currentCity)
     }
 
@@ -101,8 +118,13 @@ final class WeatherViewModel: ObservableObject {
         defer { loadingCityIDs.remove(city.id) }
 
         do {
-            let board = try await aggregator.fetchDashboard(for: city, mode: sourceMode)
+            let board = try await aggregator.fetchDashboard(for: city, mode: sourceMode, customCaiyunToken: customCaiyunToken)
             dashboards[city.id] = board
+            cacheStore.saveDashboard(board, for: city.id)
+            if city.id == currentCity.id || city.isCurrentLocation {
+                cacheStore.saveWidgetSnapshot(from: board)
+                WidgetCenter.shared.reloadAllTimelines()
+            }
         } catch {
             errorMessages[city.id] = error.localizedDescription
         }
@@ -111,6 +133,8 @@ final class WeatherViewModel: ObservableObject {
     func ensureLoaded(cityID: String) async {
         guard let city = cities.first(where: { $0.id == cityID }) else { return }
         if let existing = dashboards[cityID], abs(existing.fetchedAt.timeIntervalSinceNow) < 600 {
+            cacheStore.saveWidgetSnapshot(from: existing)
+            WidgetCenter.shared.reloadAllTimelines()
             return
         }
         await refreshCity(city)

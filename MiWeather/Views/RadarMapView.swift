@@ -11,8 +11,10 @@ struct RadarMapView: View {
     @State private var reloadToken: UUID = UUID()
 
     private var radarURL: URL {
-        let lon = String(format: "%.4f", city.longitude)
-        let lat = String(format: "%.4f", city.latitude)
+        // WGS-84 → GCJ-02 纠偏，使高德/彩云雷达地图定位精准落在真实街道
+        let gcj = CoordinateConverter.wgs84ToGCJ02(latitude: city.latitude, longitude: city.longitude)
+        let lon = String(format: "%.4f", gcj.longitude)
+        let lat = String(format: "%.4f", gcj.latitude)
         return URL(string: "https://caiyunapp.com/wx_share/?#\(lon),\(lat)")!
     }
 

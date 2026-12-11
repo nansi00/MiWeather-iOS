@@ -16,9 +16,13 @@ struct MainWeatherView: View {
         viewModel.currentDashboard?.isNight ?? false
     }
 
+    private var activeDayPhase: DayPhase {
+        viewModel.currentDashboard?.dayPhase ?? .day
+    }
+
     var body: some View {
         ZStack {
-            WeatherBackgroundView(condition: activeCondition, isNight: activeIsNight)
+            WeatherBackgroundView(condition: activeCondition, isNight: activeIsNight, dayPhase: activeDayPhase)
 
             VStack(spacing: 0) {
                 topBar
@@ -95,6 +99,10 @@ struct MainWeatherView: View {
                     Text("正在进行街道级定位...")
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.75))
+                } else if viewModel.loadingCityIDs.contains(viewModel.currentCity.id) && viewModel.currentDashboard != nil {
+                    Text("正在同步最新街道天气...")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.75))
                 } else {
                     let prefix = (viewModel.currentCity.isStreetLevel ?? false) ? "街道级 · " : ""
                     let sub = viewModel.currentCity.affiliation.isEmpty ? viewModel.currentCity.coordinateLabel : viewModel.currentCity.affiliation
@@ -166,6 +174,8 @@ private struct CityWeatherPage: View {
                     if !board.hourly.isEmpty {
                         HourlyForecastCard(
                             hourly: board.hourly,
+                            sunrise: board.todaySunrise,
+                            sunset: board.todaySunset,
                             sourceBadge: board.attribution.hourly,
                             onTapSource: onTapSource
                         )

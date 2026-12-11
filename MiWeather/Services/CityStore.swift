@@ -4,6 +4,7 @@ final class CityStore {
     static let shared = CityStore()
     private let citiesKey = "miweather_saved_cities_v1"
     private let sourceModeKey = "miweather_source_mode_v1"
+    private let customCaiyunTokenKey = "miweather_custom_caiyun_token_v1"
 
     private init() {}
 
@@ -32,5 +33,21 @@ final class CityStore {
 
     func saveSourceMode(_ mode: DataSourceMode) {
         UserDefaults.standard.set(mode.rawValue, forKey: sourceModeKey)
+    }
+
+    func loadCustomCaiyunToken() -> String {
+        if let group = UserDefaults(suiteName: SharedSnapshotStore.appGroupID),
+           let val = group.string(forKey: customCaiyunTokenKey), !val.isEmpty {
+            return val
+        }
+        return UserDefaults.standard.string(forKey: customCaiyunTokenKey) ?? ""
+    }
+
+    func saveCustomCaiyunToken(_ token: String) {
+        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        UserDefaults.standard.set(trimmed, forKey: customCaiyunTokenKey)
+        if let group = UserDefaults(suiteName: SharedSnapshotStore.appGroupID) {
+            group.set(trimmed, forKey: customCaiyunTokenKey)
+        }
     }
 }

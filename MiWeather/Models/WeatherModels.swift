@@ -38,7 +38,7 @@ enum DataSourceMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum SourceProviderKind: String, Hashable {
+enum SourceProviderKind: String, Codable, Hashable {
     case caiyunV26 = "彩云天气"
     case caiyunH5 = "彩云 H5"
     case xiaomi = "小米天气"
@@ -65,13 +65,13 @@ enum SourceProviderKind: String, Hashable {
     }
 }
 
-struct SourceBadgeInfo: Hashable {
+struct SourceBadgeInfo: Codable, Hashable {
     let provider: SourceProviderKind
     let label: String           // 例如 "彩云天气 · 街道级" / "小米 · 气象局"
     let precision: String       // 例如 "公里级格点" / "区县站点"
 }
 
-struct FieldSourceItem: Identifiable, Hashable {
+struct FieldSourceItem: Codable, Identifiable, Hashable {
     let id: String
     let fieldName: String       // 如 "实时温度"、"未来2小时降水"
     let valueSummary: String    // 如 "-2.2°C"
@@ -79,7 +79,23 @@ struct FieldSourceItem: Identifiable, Hashable {
     let detail: String          // 如 "彩云 v2.6 公里级格点 (39.9042, 116.4074)"
 }
 
-struct DashboardAttribution {
+/// 同屏双源对照快照（彩云公里级 vs 小米区县气象局）
+struct ProviderComparisonEntry: Codable, Hashable {
+    let providerLabel: String
+    let temperature: Double?
+    let feelsLike: Double?
+    let conditionName: String?
+    let humidity: Int?
+    let windSpeed: Double?
+    let aqi: Int?
+}
+
+struct SourceComparisonSnapshot: Codable, Hashable {
+    let caiyun: ProviderComparisonEntry
+    let xiaomi: ProviderComparisonEntry
+}
+
+struct DashboardAttribution: Codable {
     let hero: SourceBadgeInfo
     let minutely: SourceBadgeInfo
     let hourly: SourceBadgeInfo
@@ -336,7 +352,7 @@ struct XiaomiSourceMaps: Codable {
 
 // MARK: - 视图层清洗后的数据看板模型
 
-struct HourlyPoint: Identifiable, Hashable {
+struct HourlyPoint: Codable, Identifiable, Hashable {
     let id: Int
     let date: Date
     let temperature: Double
@@ -348,7 +364,7 @@ struct HourlyPoint: Identifiable, Hashable {
     let isNight: Bool
 }
 
-struct DailyPoint: Identifiable, Hashable {
+struct DailyPoint: Codable, Identifiable, Hashable {
     let id: Int
     let date: Date
     let tempMax: Double
@@ -363,12 +379,12 @@ struct DailyPoint: Identifiable, Hashable {
     let windSpeed: Double?
 }
 
-struct MinutePoint: Identifiable, Hashable {
+struct MinutePoint: Codable, Identifiable, Hashable {
     let id: Int             // 0...119 分钟偏移
     let intensity: Double   // 降水强度值
 }
 
-struct WeatherDashboard {
+struct WeatherDashboard: Codable {
     let city: SavedCity
     let fetchedAt: Date
     let pubTime: Date?
@@ -384,6 +400,7 @@ struct WeatherDashboard {
     let windDirection: Double?
     let condition: WeatherConditionInfo
     let isNight: Bool
+    let dayPhase: DayPhase
 
     let forecastKeypoint: String?
     let todayMax: Double?
@@ -394,6 +411,7 @@ struct WeatherDashboard {
     let yesterdayMin: Double?
 
     let minutelyDescription: String?
+    let rainCountdownHeadline: String?
     let minutelyDistanceKm: Double?
     let minutelyPoints: [MinutePoint]
     let hasRainInNext2Hours: Bool
@@ -420,4 +438,5 @@ struct WeatherDashboard {
     let coldRiskDesc: String?
     let sourceNames: [String]
     let attribution: DashboardAttribution
+    let comparison: SourceComparisonSnapshot?
 }

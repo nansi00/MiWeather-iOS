@@ -1,20 +1,22 @@
 import SwiftUI
 
-/// 仿小米天气全屏动态背景：天气主题渐变 + Canvas 实时雨/雪/云/星空动效
+/// 仿小米天气全屏动态背景：昼夜分时段色温渐变 + Canvas 实时雨/雪/云/星空/雷电微光动效
 struct WeatherBackgroundView: View {
     let condition: WeatherConditionInfo
     let isNight: Bool
+    var dayPhase: DayPhase = .day
 
     var body: some View {
         ZStack {
             LinearGradient(
-                colors: condition.backgroundColors(isNight: isNight),
+                colors: condition.backgroundColors(isNight: isNight, phase: dayPhase),
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
             .ignoresSafeArea()
             .animation(.easeInOut(duration: 0.7), value: condition.code)
             .animation(.easeInOut(duration: 0.7), value: isNight)
+            .animation(.easeInOut(duration: 0.7), value: dayPhase)
 
             TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
                 Canvas { context, size in
@@ -40,9 +42,13 @@ struct WeatherBackgroundView: View {
         case .rainLight:
             drawClouds(context: &context, size: size, time: time, dense: true)
             drawRain(context: &context, size: size, time: time, count: 55, speed: 460)
-        case .rainHeavy, .thunder:
+        case .rainHeavy:
             drawClouds(context: &context, size: size, time: time, dense: true)
             drawRain(context: &context, size: size, time: time, count: 95, speed: 680)
+        case .thunder:
+            drawClouds(context: &context, size: size, time: time, dense: true)
+            drawRain(context: &context, size: size, time: time, count: 95, speed: 700)
+            drawLightning(context: &context, size: size, time: time)
         case .snow:
             drawSnow(context: &context, size: size, time: time, count: 65)
         case .fogHaze:
@@ -138,6 +144,26 @@ struct WeatherBackgroundView: View {
             let rect = CGRect(x: -60 + drift, y: y, width: size.width + 120, height: 110)
             context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(0.09)))
         }
+    }
+
+    private func drawLightning(context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
+        // 每 6.5 秒产生一次短暂柔和的云层雷电微光
+        let cycle = time.truncatingRemainder(dividingBy: 6.5)
+        let flashOpacity: Double
+        if cycle > 5.8 && cycle < 5.92 {
+            flashOpacity = 0.22
+        } else if cycle > 6.02 && cycle < 6.18 {
+            flashOpacity = 0.14
+        } else {
+            return
+        }
+        let center = CGPoint(x: size.width * 0.45, y: size.height * 0.16)
+        let radius = size.width * 0.75
+        let grad = Gradient(colors: [Color.white.opacity(flashOpacity), Color.cyan.opacity(flashOpacity * 0.4), Color.clear])
+        context.fill(
+            Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
+            with: .radialGradient(grad, center: center, startRadius: 10, endRadius: radius)
+        )
     }
 }
 

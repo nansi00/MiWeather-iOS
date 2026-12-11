@@ -273,9 +273,15 @@ final class CaiyunWeatherService {
 
     private init() {}
 
-    func fetchWeather(latitude: Double, longitude: Double) async throws -> CaiyunFetchResult {
+    func fetchWeather(latitude: Double, longitude: Double, customToken: String? = nil) async throws -> CaiyunFetchResult {
+        let userToken = customToken?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !userToken.isEmpty {
+            if let customResp = try? await fetchViaV26(latitude: latitude, longitude: longitude, token: userToken) {
+                return CaiyunFetchResult(response: customResp, channel: .caiyunV26)
+            }
+        }
         do {
-            let v26 = try await fetchViaV26(latitude: latitude, longitude: longitude)
+            let v26 = try await fetchViaV26(latitude: latitude, longitude: longitude, token: defaultToken)
             return CaiyunFetchResult(response: v26, channel: .caiyunV26)
         } catch {
             // v2.6 异常或限流时，自动切换彩云 H5 网关兜底（保证与彩云 H5 网页一致）
@@ -284,10 +290,10 @@ final class CaiyunWeatherService {
         }
     }
 
-    private func fetchViaV26(latitude: Double, longitude: Double) async throws -> CaiyunWeatherResponse {
+    private func fetchViaV26(latitude: Double, longitude: Double, token: String) async throws -> CaiyunWeatherResponse {
         let lonStr = String(format: "%.4f", longitude)
         let latStr = String(format: "%.4f", latitude)
-        let urlStr = "https://api.caiyunapp.com/v2.6/\(defaultToken)/\(lonStr),\(latStr)/weather?alert=true&dailysteps=15&hourlysteps=72&unit=metric:v2&lang=zh_CN"
+        let urlStr = "https://api.caiyunapp.com/v2.6/\(token)/\(lonStr),\(latStr)/weather?alert=true&dailysteps=15&hourlysteps=72&unit=metric:v2&lang=zh_CN"
         guard let url = URL(string: urlStr) else { throw WeatherServiceError.invalidURL }
 
         var req = URLRequest(url: url)

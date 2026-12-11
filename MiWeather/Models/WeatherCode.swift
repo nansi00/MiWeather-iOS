@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 天气动画类型
-enum WeatherAnimationKind: Equatable {
+enum WeatherAnimationKind: String, Codable, Equatable {
     case clearDay
     case clearNight
     case cloudy
@@ -13,8 +13,16 @@ enum WeatherAnimationKind: Equatable {
     case fogHaze
 }
 
+/// 昼夜时段（用于晴天清晨/正午/黄昏/星夜色温平滑过渡）
+enum DayPhase: String, Codable, Equatable {
+    case dawn
+    case day
+    case dusk
+    case night
+}
+
 /// 小米天气 0~49 状态码映射
-struct WeatherConditionInfo: Hashable {
+struct WeatherConditionInfo: Codable, Hashable {
     let code: Int
     let name: String
     let daySymbol: String
@@ -26,8 +34,8 @@ struct WeatherConditionInfo: Hashable {
         isNight ? nightSymbol : daySymbol
     }
 
-    func backgroundColors(isNight: Bool) -> [Color] {
-        if isNight {
+    func backgroundColors(isNight: Bool, phase: DayPhase = .day) -> [Color] {
+        if isNight || phase == .night {
             switch animation {
             case .clearDay, .clearNight:
                 return [Color(red: 0.06, green: 0.11, blue: 0.25), Color(red: 0.11, green: 0.20, blue: 0.40), Color(red: 0.16, green: 0.27, blue: 0.49)]
@@ -40,6 +48,14 @@ struct WeatherConditionInfo: Hashable {
             case .fogHaze:
                 return [Color(red: 0.20, green: 0.21, blue: 0.24), Color(red: 0.29, green: 0.30, blue: 0.33), Color(red: 0.36, green: 0.37, blue: 0.40)]
             }
+        }
+
+        // 清晨朝霞与黄昏晚霞色温（晴天 / 多云时启用）
+        if phase == .dawn && (animation == .clearDay || animation == .cloudy) {
+            return [Color(red: 0.20, green: 0.36, blue: 0.66), Color(red: 0.49, green: 0.54, blue: 0.72), Color(red: 0.88, green: 0.65, blue: 0.49)]
+        }
+        if phase == .dusk && (animation == .clearDay || animation == .cloudy) {
+            return [Color(red: 0.18, green: 0.27, blue: 0.55), Color(red: 0.56, green: 0.39, blue: 0.56), Color(red: 0.89, green: 0.51, blue: 0.37)]
         }
 
         switch animation {

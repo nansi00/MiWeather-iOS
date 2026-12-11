@@ -15,8 +15,8 @@ settings:
     SUPPORTS_MACCATALYST: NO
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-    MARKETING_VERSION: "1.2.0"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "1.3.0"
+    CURRENT_PROJECT_VERSION: "4"
 
 targets:
   MiWeather:
@@ -27,6 +27,9 @@ targets:
       - path: MiWeather
         excludes:
           - "App/Info.plist"
+    dependencies:
+      - target: MiWeatherWidget
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.local.miweather
@@ -54,7 +57,45 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        NSLocationWhenInUseUsageDescription: 用于获取您所在位置的实时天气、分钟级降水与周边降雨雷达图
+        NSLocationWhenInUseUsageDescription: 用于获取您所在街道的精准天气、分钟级降水与周边彩云雷达图
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false
           NSAllowsArbitraryLoadsInWebContent: true
+
+  MiWeatherWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: MiWeatherWidget/MiWeatherWidget.swift
+      - path: MiWeather/Models/FlexibleDecoding.swift
+      - path: MiWeather/Models/WeatherCode.swift
+      - path: MiWeather/Models/WeatherModels.swift
+      - path: MiWeather/Services/CaiyunWeatherService.swift
+      - path: MiWeather/Services/XiaomiWeatherService.swift
+      - path: MiWeather/Services/SharedSnapshotStore.swift
+      - path: MiWeather/Services/CityStore.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.miweather.widget
+        PRODUCT_NAME: MiWeatherWidget
+        INFOPLIST_FILE: MiWeatherWidget/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+        ENABLE_BITCODE: NO
+    info:
+      path: MiWeatherWidget/Info.plist
+      properties:
+        CFBundleDisplayName: 米天气小组件
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundlePackageType: XPC!
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
