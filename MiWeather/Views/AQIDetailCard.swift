@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AQIDetailCard: View {
     let board: WeatherDashboard
+    let onTapSource: () -> Void
 
     var body: some View {
         if let aqi = board.aqi {
@@ -13,11 +14,7 @@ struct AQIDetailCard: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white.opacity(0.92))
                         Spacer()
-                        if let src = board.aqiSource, !src.isEmpty {
-                            Text(src)
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.62))
-                        }
+                        SourceBadgePill(badge: board.attribution.aqi, onTap: onTapSource)
                     }
 
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -28,6 +25,12 @@ struct AQIDetailCard: View {
                         Text(level.label)
                             .font(.headline)
                             .foregroundStyle(level.color)
+                        if let us = board.aqiUS {
+                            Spacer()
+                            Text("美标 AQI \(us)")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.72))
+                        }
                     }
 
                     // 国标 AQI 彩色标尺

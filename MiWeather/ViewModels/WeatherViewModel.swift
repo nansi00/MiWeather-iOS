@@ -1,10 +1,12 @@
 import Foundation
 import SwiftUI
+import MapKit
 
 @MainActor
 final class WeatherViewModel: ObservableObject {
     @Published var cities: [SavedCity] = []
     @Published var selectedCityID: String = ""
+    @Published var sourceMode: DataSourceMode = .caiyunFirst
     @Published var dashboards: [String: WeatherDashboard] = [:]
     @Published var loadingCityIDs: Set<String> = []
     @Published var errorMessages: [String: String] = [:]
@@ -12,7 +14,8 @@ final class WeatherViewModel: ObservableObject {
     @Published var locationHint: String?
 
     let locationManager = LocationManager()
-    private let service = XiaomiWeatherService.shared
+    private let aggregator = WeatherAggregatorService.shared
+    private let xiaomi = XiaomiWeatherService.shared
     private let store = CityStore.shared
     private var didInitialBootstrap = false
 
@@ -20,6 +23,7 @@ final class WeatherViewModel: ObservableObject {
         let saved = store.load()
         self.cities = saved
         self.selectedCityID = saved.first?.id ?? SavedCity.defaultBeijing.id
+        self.sourceMode = store.loadSourceMode()
     }
 
     var currentCity: SavedCity {
@@ -34,13 +38,19 @@ final class WeatherViewModel: ObservableObject {
         guard !didInitialBootstrap else { return }
         didInitialBootstrap = true
 
-        // 先加载当前城市，保证秒开有内容
         await refreshCity(currentCity)
-
-        // 同时尝试 GPS 定位自动更新当前位置
         await locateAndRefresh(switchToLocated: true)
     }
 
+    func setSourceMode(_ mode: DataSourceMode) async {
+        guard sourceMode != mode else { return }
+        sourceMode = mode
+        store.saveSourceMode(mode)
+        dashboards.removeAll()
+        await refreshCity(currentCity)
+    }
+
+    /// 百米级 GPS 定位 + 系统街道级逆地理编码 + 小米 locationKey 匹配
     func locateAndRefresh(switchToLocated: Bool) async {
         isLocating = true
         locationHint = nil
@@ -48,7 +58,26 @@ final class WeatherViewModel: ObservableObject {
 
         do {
             let coord = try await locationManager.requestCurrentCoordinate()
-            let locatedCity = try await service.resolveLocation(latitude: coord.latitude, longitude: coord.longitude)
+
+            async let streetTask = locationManager.reverseGeocodeStreet(latitude: coord.latitude, longitude: coord.longitude)
+            async let miGeoTask: SavedCity? = try? await xiaomi.resolveLocation(latitude: coord.latitude, longitude: coord.longitude)
+            let (street, miCity) = await (streetTask, miGeoTask)
+
+            let name = street?.streetName ?? miCity?.name ?? "当前位置"
+            let affiliation = street?.affiliation ?? miCity?.affiliation ?? ""
+            let locKey = miCity?.locationKey ?? ""
+            let isStreet = street?.isStreetLevel ?? true
+
+            let locatedCity = SavedCity(
+                id: "current_location",
+                name: name,
+                affiliation: affiliation,
+                locationKey: locKey,
+                latitude: coord.latitude,
+                longitude: coord.longitude,
+                isCurrentLocation: true,
+                isStreetLevel: isStreet
+            )
 
             if let existingIndex = cities.firstIndex(where: { $0.isCurrentLocation }) {
                 cities[existingIndex] = locatedCity
@@ -72,7 +101,7 @@ final class WeatherViewModel: ObservableObject {
         defer { loadingCityIDs.remove(city.id) }
 
         do {
-            let board = try await service.fetchWeather(for: city)
+            let board = try await aggregator.fetchDashboard(for: city, mode: sourceMode)
             dashboards[city.id] = board
         } catch {
             errorMessages[city.id] = error.localizedDescription
@@ -89,6 +118,27 @@ final class WeatherViewModel: ObservableObject {
 
     func addCity(_ item: XiaomiCityItem) async {
         guard let newCity = item.toSavedCity(isCurrentLocation: false) else { return }
+        await addSavedCity(newCity)
+    }
+
+    /// 添加通过苹果地图搜出的街道 / 乡镇 / 小区级精准坐标地点
+    func addMapPlace(name: String, affiliation: String, coordinate: CLLocationCoordinate2D) async {
+        let miCity = try? await xiaomi.resolveLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        let id = String(format: "poi_%.4f_%.4f", coordinate.latitude, coordinate.longitude)
+        let saved = SavedCity(
+            id: id,
+            name: name,
+            affiliation: affiliation,
+            locationKey: miCity?.locationKey ?? "",
+            latitude: coordinate.latitude,
+            longitude: coordinate.longitude,
+            isCurrentLocation: false,
+            isStreetLevel: true
+        )
+        await addSavedCity(saved)
+    }
+
+    private func addSavedCity(_ newCity: SavedCity) async {
         if !cities.contains(where: { $0.id == newCity.id }) {
             cities.append(newCity)
             store.save(cities)

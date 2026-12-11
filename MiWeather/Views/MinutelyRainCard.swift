@@ -1,27 +1,29 @@
 import SwiftUI
 import Charts
 
-/// 未来 2 小时 120 分钟降水预测卡片（由小米聚合的彩云分钟级降水提供）
+/// 未来 2 小时 120 分钟降水预测卡片（带清晰来源标签）
 struct MinutelyRainCard: View {
     let board: WeatherDashboard
     let onTapRadar: () -> Void
+    let onTapSource: () -> Void
 
     var body: some View {
         GlassCard {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Label("未来 2 小时降水预报", systemImage: "cloud.rain.fill")
+                HStack(spacing: 8) {
+                    Label("未来 2 小时降水", systemImage: "cloud.rain.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.92))
                     Spacer()
+                    SourceBadgePill(badge: board.attribution.minutely, onTap: onTapSource)
                     Button(action: onTapRadar) {
-                        HStack(spacing: 4) {
-                            Text("雷达图")
-                                .font(.caption.weight(.medium))
+                        HStack(spacing: 2) {
+                            Text("雷达")
+                                .font(.caption2.weight(.semibold))
                             Image(systemName: "chevron.right")
-                                .font(.caption2)
+                                .font(.system(size: 9, weight: .bold))
                         }
-                        .foregroundStyle(.white.opacity(0.8))
+                        .foregroundStyle(.cyan)
                     }
                     .buttonStyle(.plain)
                 }

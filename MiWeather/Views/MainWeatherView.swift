@@ -5,6 +5,7 @@ struct MainWeatherView: View {
 
     @State private var showCityManager = false
     @State private var showRadarSheet = false
+    @State private var showSourceSheet = false
     @State private var alertSheetItems: [XiaomiAlert]?
 
     private var activeCondition: WeatherConditionInfo {
@@ -31,6 +32,7 @@ struct MainWeatherView: View {
                             errorMessage: viewModel.errorMessages[city.id],
                             onRefresh: { await viewModel.refreshCity(city) },
                             onTapRadar: { showRadarSheet = true },
+                            onTapSource: { showSourceSheet = true },
                             onTapAlerts: { alerts in alertSheetItems = alerts }
                         )
                         .tag(city.id)
@@ -50,6 +52,11 @@ struct MainWeatherView: View {
         }
         .sheet(isPresented: $showRadarSheet) {
             RadarMapView(city: viewModel.currentCity)
+        }
+        .sheet(isPresented: $showSourceSheet) {
+            if let board = viewModel.currentDashboard {
+                SourceAttributionSheet(viewModel: viewModel, board: board)
+            }
         }
         .sheet(isPresented: Binding(
             get: { alertSheetItems != nil },
@@ -82,31 +89,48 @@ struct MainWeatherView: View {
                     }
                     Text(viewModel.currentCity.name)
                         .font(.title3.weight(.semibold))
+                        .lineLimit(1)
                 }
                 if viewModel.isLocating {
-                    Text("正在定位...")
+                    Text("正在进行街道级定位...")
                         .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.72))
-                } else if !viewModel.currentCity.affiliation.isEmpty {
-                    Text(viewModel.currentCity.affiliation)
+                        .foregroundStyle(.white.opacity(0.75))
+                } else {
+                    let prefix = (viewModel.currentCity.isStreetLevel ?? false) ? "街道级 · " : ""
+                    let sub = viewModel.currentCity.affiliation.isEmpty ? viewModel.currentCity.coordinateLabel : viewModel.currentCity.affiliation
+                    Text("\(prefix)\(sub)")
                         .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.72))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(1)
                 }
             }
 
             Spacer()
 
-            Button {
-                showRadarSheet = true
-            } label: {
-                Image(systemName: "map")
-                    .font(.title3.weight(.medium))
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
+            HStack(spacing: 2) {
+                Button {
+                    if viewModel.currentDashboard != nil {
+                        showSourceSheet = true
+                    }
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.body.weight(.medium))
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
+                }
+
+                Button {
+                    showRadarSheet = true
+                } label: {
+                    Image(systemName: "map")
+                        .font(.body.weight(.medium))
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
+                }
             }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.top, 6)
         .padding(.bottom, 4)
     }
@@ -119,6 +143,7 @@ private struct CityWeatherPage: View {
     let errorMessage: String?
     let onRefresh: () async -> Void
     let onTapRadar: () -> Void
+    let onTapSource: () -> Void
     let onTapAlerts: ([XiaomiAlert]) -> Void
 
     var body: some View {
@@ -128,22 +153,35 @@ private struct CityWeatherPage: View {
                     HeroWeatherSection(
                         board: board,
                         onTapAlert: { _ in onTapAlerts(board.alerts) },
-                        onTapRadar: onTapRadar
+                        onTapRadar: onTapRadar,
+                        onTapSource: onTapSource
                     )
 
-                    MinutelyRainCard(board: board, onTapRadar: onTapRadar)
+                    MinutelyRainCard(
+                        board: board,
+                        onTapRadar: onTapRadar,
+                        onTapSource: onTapSource
+                    )
 
                     if !board.hourly.isEmpty {
-                        HourlyForecastCard(hourly: board.hourly)
+                        HourlyForecastCard(
+                            hourly: board.hourly,
+                            sourceBadge: board.attribution.hourly,
+                            onTapSource: onTapSource
+                        )
                     }
 
                     if !board.daily.isEmpty {
-                        DailyForecastCard(daily: board.daily)
+                        DailyForecastCard(
+                            daily: board.daily,
+                            sourceBadge: board.attribution.daily,
+                            onTapSource: onTapSource
+                        )
                     }
 
-                    AQIDetailCard(board: board)
+                    AQIDetailCard(board: board, onTapSource: onTapSource)
 
-                    MetricsGridCard(board: board)
+                    MetricsGridCard(board: board, onTapSource: onTapSource)
 
                     sourceFooter(board)
                 } else if isLoading {
@@ -151,7 +189,7 @@ private struct CityWeatherPage: View {
                         ProgressView()
                             .scaleEffect(1.2)
                             .tint(.white)
-                        Text("正在获取 \(city.name) 天气数据...")
+                        Text("正在获取 \(city.name) 街道级天气...")
                             .font(.subheadline)
                             .foregroundStyle(.white.opacity(0.85))
                     }
@@ -188,15 +226,34 @@ private struct CityWeatherPage: View {
     }
 
     private func sourceFooter(_ board: WeatherDashboard) -> some View {
-        VStack(spacing: 4) {
-            Text("聚合数据源：\(board.sourceNames.joined(separator: " · "))")
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.68))
-            Text("更新于 \(WeatherDateParser.formatHour(board.pubTime ?? board.fetchedAt)) · 雷达图由 RainViewer 提供")
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.55))
+        Button(action: onTapSource) {
+            VStack(spacing: 5) {
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.shield.fill")
+                        .font(.caption2)
+                        .foregroundStyle(board.attribution.hero.provider.color)
+                    Text(board.attribution.summaryText)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.82))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+                Text("格点 \(board.city.coordinateLabel) · 更新于 \(WeatherDateParser.formatHour(board.pubTime ?? board.fetchedAt)) · 点击查看各字段明细与切换数据源")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.58))
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.black.opacity(0.14))
+            )
         }
-        .padding(.top, 8)
+        .buttonStyle(.plain)
+        .padding(.top, 4)
         .padding(.bottom, 12)
     }
 }

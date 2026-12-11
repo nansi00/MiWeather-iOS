@@ -2,6 +2,8 @@ import SwiftUI
 
 struct DailyForecastCard: View {
     let daily: [DailyPoint]
+    let sourceBadge: SourceBadgeInfo
+    let onTapSource: () -> Void
     @State private var isExpanded: Bool = false
 
     private var visibleDays: [DailyPoint] {
@@ -19,23 +21,12 @@ struct DailyForecastCard: View {
     var body: some View {
         GlassCard {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
+                HStack(spacing: 8) {
                     Label("\(daily.count) 天天气预报", systemImage: "calendar")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.92))
                     Spacer()
-                    if daily.count > 7 {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.25)) {
-                                isExpanded.toggle()
-                            }
-                        } label: {
-                            Text(isExpanded ? "收起" : "查看全部 \(daily.count) 天")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.white.opacity(0.8))
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    SourceBadgePill(badge: sourceBadge, onTap: onTapSource)
                 }
 
                 VStack(spacing: 10) {
@@ -100,6 +91,27 @@ struct DailyForecastCard: View {
                                 .overlay(Color.white.opacity(0.10))
                         }
                     }
+                }
+
+                if daily.count > 7 {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            isExpanded.toggle()
+                        }
+                    } label: {
+                        HStack {
+                            Spacer()
+                            Text(isExpanded ? "收起 15 天预报" : "展开全部 \(daily.count) 天预报")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.white.opacity(0.82))
+                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.75))
+                            Spacer()
+                        }
+                        .padding(.top, 4)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }

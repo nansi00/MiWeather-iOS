@@ -110,6 +110,50 @@ struct WeatherConditionInfo: Hashable {
             return WeatherConditionInfo(code: code, name: "多云", daySymbol: "cloud.sun.fill", nightSymbol: "cloud.moon.fill", animation: .cloudy, isPrecipitation: false)
         }
     }
+
+    /// 彩云天气 skycon 映射到统一 WeatherConditionInfo
+    static func from(caiyunSkycon raw: String?) -> WeatherConditionInfo {
+        switch (raw ?? "").uppercased() {
+        case "CLEAR_DAY", "CLEAR_NIGHT":
+            return WeatherConditionInfo(code: 0, name: "晴", daySymbol: "sun.max.fill", nightSymbol: "moon.stars.fill", animation: .clearDay, isPrecipitation: false)
+        case "PARTLY_CLOUDY_DAY", "PARTLY_CLOUDY_NIGHT":
+            return WeatherConditionInfo(code: 1, name: "多云", daySymbol: "cloud.sun.fill", nightSymbol: "cloud.moon.fill", animation: .cloudy, isPrecipitation: false)
+        case "CLOUDY":
+            return WeatherConditionInfo(code: 2, name: "阴", daySymbol: "cloud.fill", nightSymbol: "cloud.fill", animation: .overcast, isPrecipitation: false)
+        case "LIGHT_HAZE":
+            return WeatherConditionInfo(code: 34, name: "轻度雾霾", daySymbol: "sun.haze.fill", nightSymbol: "moon.haze.fill", animation: .fogHaze, isPrecipitation: false)
+        case "MODERATE_HAZE":
+            return WeatherConditionInfo(code: 35, name: "中度雾霾", daySymbol: "sun.haze.fill", nightSymbol: "moon.haze.fill", animation: .fogHaze, isPrecipitation: false)
+        case "HEAVY_HAZE":
+            return WeatherConditionInfo(code: 36, name: "重度雾霾", daySymbol: "sun.haze.fill", nightSymbol: "moon.haze.fill", animation: .fogHaze, isPrecipitation: false)
+        case "LIGHT_RAIN":
+            return WeatherConditionInfo(code: 7, name: "小雨", daySymbol: "cloud.drizzle.fill", nightSymbol: "cloud.drizzle.fill", animation: .rainLight, isPrecipitation: true)
+        case "MODERATE_RAIN":
+            return WeatherConditionInfo(code: 8, name: "中雨", daySymbol: "cloud.rain.fill", nightSymbol: "cloud.rain.fill", animation: .rainLight, isPrecipitation: true)
+        case "HEAVY_RAIN":
+            return WeatherConditionInfo(code: 9, name: "大雨", daySymbol: "cloud.heavyrain.fill", nightSymbol: "cloud.heavyrain.fill", animation: .rainHeavy, isPrecipitation: true)
+        case "STORM_RAIN":
+            return WeatherConditionInfo(code: 10, name: "暴雨", daySymbol: "cloud.heavyrain.fill", nightSymbol: "cloud.heavyrain.fill", animation: .rainHeavy, isPrecipitation: true)
+        case "FOG":
+            return WeatherConditionInfo(code: 18, name: "雾", daySymbol: "cloud.fog.fill", nightSymbol: "cloud.fog.fill", animation: .fogHaze, isPrecipitation: false)
+        case "LIGHT_SNOW":
+            return WeatherConditionInfo(code: 14, name: "小雪", daySymbol: "cloud.snow.fill", nightSymbol: "cloud.snow.fill", animation: .snow, isPrecipitation: true)
+        case "MODERATE_SNOW":
+            return WeatherConditionInfo(code: 15, name: "中雪", daySymbol: "cloud.snow.fill", nightSymbol: "cloud.snow.fill", animation: .snow, isPrecipitation: true)
+        case "HEAVY_SNOW":
+            return WeatherConditionInfo(code: 16, name: "大雪", daySymbol: "snowflake", nightSymbol: "snowflake", animation: .snow, isPrecipitation: true)
+        case "STORM_SNOW":
+            return WeatherConditionInfo(code: 17, name: "暴雪", daySymbol: "snowflake", nightSymbol: "snowflake", animation: .snow, isPrecipitation: true)
+        case "DUST":
+            return WeatherConditionInfo(code: 29, name: "浮尘", daySymbol: "sun.dust.fill", nightSymbol: "moon.dust.fill", animation: .fogHaze, isPrecipitation: false)
+        case "SAND":
+            return WeatherConditionInfo(code: 30, name: "沙尘", daySymbol: "sun.dust.fill", nightSymbol: "moon.dust.fill", animation: .fogHaze, isPrecipitation: false)
+        case "WIND":
+            return WeatherConditionInfo(code: 1, name: "大风", daySymbol: "wind", nightSymbol: "wind", animation: .cloudy, isPrecipitation: false)
+        default:
+            return WeatherConditionInfo(code: 1, name: "多云", daySymbol: "cloud.sun.fill", nightSymbol: "cloud.moon.fill", animation: .cloudy, isPrecipitation: false)
+        }
+    }
 }
 
 /// 风向角度转中文方位 + 风速(km/h)转蒲福风级

@@ -4,10 +4,14 @@ struct HeroWeatherSection: View {
     let board: WeatherDashboard
     let onTapAlert: (XiaomiAlert) -> Void
     let onTapRadar: () -> Void
+    let onTapSource: () -> Void
 
     var body: some View {
         VStack(spacing: 12) {
-            // 超大温度数字（小米天气标志性居中极简风格）
+            // 实况来源与街道级精度徽标
+            SourceBadgePill(badge: board.attribution.hero, onTap: onTapSource)
+
+            // 超大温度数字
             HStack(alignment: .top, spacing: 2) {
                 Text("\(Int(board.temperature.rounded()))")
                     .font(.system(size: 92, weight: .thin, design: .rounded))
@@ -19,7 +23,7 @@ struct HeroWeatherSection: View {
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
 
-            // 天气状况 + 最高/最低温 + 体感
+            // 天气状况 + 最高/最低温
             HStack(spacing: 10) {
                 Label(board.condition.name, systemImage: board.condition.symbol(isNight: board.isNight))
                     .font(.title3.weight(.medium))
@@ -32,19 +36,33 @@ struct HeroWeatherSection: View {
                 }
             }
 
-            if let feels = board.feelsLike {
-                HStack(spacing: 10) {
+            // 体感 + 精确小数温 / 昨日对比
+            HStack(spacing: 8) {
+                Text(String(format: "实测 %.1f°", board.temperature))
+                if let feels = board.feelsLike {
+                    Text("·")
                     Text("体感 \(Int(feels.rounded()))°")
-                    if let yMax = board.yesterdayMax {
-                        let diff = Int((board.todayMax ?? board.temperature).rounded()) - Int(yMax.rounded())
-                        if diff != 0 {
-                            Text("·")
-                            Text(diff > 0 ? "比昨天高 \(diff)°" : "比昨天低 \(-diff)°")
-                        }
+                }
+                if let yMax = board.yesterdayMax {
+                    let diff = Int((board.todayMax ?? board.temperature).rounded()) - Int(yMax.rounded())
+                    if diff != 0 {
+                        Text("·")
+                        Text(diff > 0 ? "较昨高 \(diff)°" : "较昨低 \(-diff)°")
                     }
                 }
-                .font(.footnote)
-                .foregroundStyle(.white.opacity(0.78))
+            }
+            .font(.footnote)
+            .foregroundStyle(.white.opacity(0.8))
+
+            // 彩云一句播报（与彩云 H5 顶部一致）
+            if let keypoint = board.forecastKeypoint, !keypoint.isEmpty {
+                Text(keypoint)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.88))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.black.opacity(0.16)))
             }
 
             // AQI 胶囊 + 快速雷达图胶囊
@@ -116,7 +134,7 @@ struct HeroWeatherSection: View {
                 .padding(.top, 4)
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 6)
     }
 
     private func alertColor(level: String?) -> Color {

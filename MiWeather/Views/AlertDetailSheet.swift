@@ -22,10 +22,17 @@ struct AlertDetailSheet: View {
                         }
                     }
 
-                    if let pub = alert.pubTime, !pub.isEmpty {
-                        Text("发布时间：\(pub)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        if let src = alert.sourceLabel, !src.isEmpty {
+                            Text("来源：\(src)")
+                                .font(.caption)
+                                .foregroundStyle(.teal)
+                        }
+                        if let pub = alert.pubTime, !pub.isEmpty {
+                            Text("发布：\(pub)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
 
                     if let detail = alert.detail, !detail.isEmpty {

@@ -1,15 +1,111 @@
 import Foundation
+import SwiftUI
 
-// MARK: - 城市模型（用于定位与多城市列表）
+// MARK: - 数据源偏好与透明归属模型
+
+enum DataSourceMode: String, Codable, CaseIterable, Identifiable {
+    case caiyunFirst = "caiyun_first"
+    case caiyunOnly = "caiyun_only"
+    case xiaomiOnly = "xiaomi_only"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .caiyunFirst: return "彩云优先（街道级 · 推荐）"
+        case .caiyunOnly: return "仅用彩云天气"
+        case .xiaomiOnly: return "小米聚合源（区县级）"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .caiyunFirst: return "彩云优先"
+        case .caiyunOnly: return "纯彩云"
+        case .xiaomiOnly: return "小米源"
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .caiyunFirst:
+            return "实况、分钟降水、逐小时、逐日、AQI 全部优先取彩云公里级格点（与彩云 H5 一致），小米补充昨日温差与预警兜底。"
+        case .caiyunOnly:
+            return "所有模块仅使用彩云天气数据（v2.6 直连 + H5 网关双通道自动切换）。"
+        case .xiaomiOnly:
+            return "使用小米天气 wtr-v3 服务端聚合源（气象局 + 彩云 + 墨迹）。"
+        }
+    }
+}
+
+enum SourceProviderKind: String, Hashable {
+    case caiyunV26 = "彩云天气"
+    case caiyunH5 = "彩云 H5"
+    case xiaomi = "小米天气"
+    case cma = "气象局"
+    case moji = "墨迹天气"
+    case cnemc = "环境监测总站"
+    case rainViewer = "RainViewer"
+
+    var color: Color {
+        switch self {
+        case .caiyunV26, .caiyunH5:
+            return Color(red: 0.16, green: 0.78, blue: 0.68)
+        case .xiaomi:
+            return Color(red: 1.0, green: 0.50, blue: 0.16)
+        case .cma:
+            return Color(red: 0.35, green: 0.65, blue: 1.0)
+        case .moji:
+            return Color(red: 0.65, green: 0.52, blue: 0.96)
+        case .cnemc:
+            return Color(red: 0.40, green: 0.80, blue: 0.45)
+        case .rainViewer:
+            return Color(red: 0.30, green: 0.72, blue: 0.98)
+        }
+    }
+}
+
+struct SourceBadgeInfo: Hashable {
+    let provider: SourceProviderKind
+    let label: String           // 例如 "彩云天气 · 街道级" / "小米 · 气象局"
+    let precision: String       // 例如 "公里级格点" / "区县站点"
+}
+
+struct FieldSourceItem: Identifiable, Hashable {
+    let id: String
+    let fieldName: String       // 如 "实时温度"、"未来2小时降水"
+    let valueSummary: String    // 如 "-2.2°C"
+    let provider: SourceProviderKind
+    let detail: String          // 如 "彩云 v2.6 公里级格点 (39.9042, 116.4074)"
+}
+
+struct DashboardAttribution {
+    let hero: SourceBadgeInfo
+    let minutely: SourceBadgeInfo
+    let hourly: SourceBadgeInfo
+    let daily: SourceBadgeInfo
+    let aqi: SourceBadgeInfo
+    let alerts: SourceBadgeInfo
+    let metrics: SourceBadgeInfo
+    let fields: [FieldSourceItem]
+    let summaryText: String
+}
+
+// MARK: - 城市 / 街道级地点模型
 
 struct SavedCity: Codable, Identifiable, Hashable {
-    let id: String              // 定位城市固定为 "current_location"，普通城市使用 locationKey
-    var name: String            // 如 "东城区" / "上海市"
-    var affiliation: String     // 如 "北京市, 中国"
-    var locationKey: String     // 如 "weathercn:101011600"
+    let id: String              // 定位地点固定为 "current_location"，手动地点为 locationKey 或经纬度键
+    var name: String            // 优先显示街道名/POI名（如 "东华门街道" / "三里屯"），否则区县名
+    var affiliation: String     // 行政归属（如 "北京市 · 东城区"）
+    var locationKey: String     // 小米 locationKey（如 "weathercn:101011600"，纯地图点可为空）
     var latitude: Double
     var longitude: Double
     var isCurrentLocation: Bool
+    var isStreetLevel: Bool?    // true 表示具备街道级精准坐标
+
+    var coordinateLabel: String {
+        String(format: "%.4f°N, %.4f°E", latitude, longitude)
+    }
 
     static let defaultBeijing = SavedCity(
         id: "weathercn:101010100",
@@ -18,7 +114,8 @@ struct SavedCity: Codable, Identifiable, Hashable {
         locationKey: "weathercn:101010100",
         latitude: 39.9042,
         longitude: 116.4074,
-        isCurrentLocation: false
+        isCurrentLocation: false,
+        isStreetLevel: false
     )
 }
 
@@ -46,7 +143,8 @@ struct XiaomiCityItem: Codable, Identifiable, Hashable {
             locationKey: locKey,
             latitude: lat,
             longitude: lon,
-            isCurrentLocation: isCurrentLocation
+            isCurrentLocation: isCurrentLocation,
+            isStreetLevel: isCurrentLocation
         )
     }
 }
@@ -202,6 +300,7 @@ struct XiaomiAlert: Codable, Identifiable {
     let level: String?
     let detail: String?
     let pubTime: String?
+    var sourceLabel: String?
 }
 
 struct XiaomiIndicesWrapper: Codable {
@@ -242,6 +341,7 @@ struct HourlyPoint: Identifiable, Hashable {
     let date: Date
     let temperature: Double
     let condition: WeatherConditionInfo
+    let precipProbability: Int?
     let windSpeed: Double?
     let windDirection: Double?
     let aqi: Int?
@@ -265,7 +365,7 @@ struct DailyPoint: Identifiable, Hashable {
 
 struct MinutePoint: Identifiable, Hashable {
     let id: Int             // 0...119 分钟偏移
-    let intensity: Double   // 彩云降水强度值
+    let intensity: Double   // 降水强度值
 }
 
 struct WeatherDashboard {
@@ -277,12 +377,15 @@ struct WeatherDashboard {
     let humidity: Int?
     let pressure: Int?
     let uvIndex: Int?
+    let uvDesc: String?
     let visibilityKm: Double?
+    let cloudCoverPct: Int?
     let windSpeed: Double?
     let windDirection: Double?
     let condition: WeatherConditionInfo
     let isNight: Bool
 
+    let forecastKeypoint: String?
     let todayMax: Double?
     let todayMin: Double?
     let todaySunrise: Date?
@@ -299,6 +402,7 @@ struct WeatherDashboard {
     let daily: [DailyPoint]
 
     let aqi: Int?
+    let aqiUS: Int?
     let aqiSuggest: String?
     let aqiSource: String?
     let pm25: Double?
@@ -311,5 +415,9 @@ struct WeatherDashboard {
     let alerts: [XiaomiAlert]
     let carWashLevel: String?
     let sportsLevel: String?
+    let dressingDesc: String?
+    let comfortDesc: String?
+    let coldRiskDesc: String?
     let sourceNames: [String]
+    let attribution: DashboardAttribution
 }

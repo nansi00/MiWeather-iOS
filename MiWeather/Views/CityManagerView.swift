@@ -1,11 +1,20 @@
 import SwiftUI
+import MapKit
+
+struct StreetSearchResult: Identifiable {
+    let id = UUID()
+    let name: String
+    let affiliation: String
+    let coordinate: CLLocationCoordinate2D
+}
 
 struct CityManagerView: View {
     @ObservedObject var viewModel: WeatherViewModel
     @Environment(\.dismiss) private var dismiss
 
     @State private var searchText: String = ""
-    @State private var searchResults: [XiaomiCityItem] = []
+    @State private var streetResults: [StreetSearchResult] = []
+    @State private var cityResults: [XiaomiCityItem] = []
     @State private var isSearching: Bool = false
     @State private var searchError: String?
     @State private var searchTask: Task<Void, Never>?
@@ -14,22 +23,68 @@ struct CityManagerView: View {
         NavigationStack {
             List {
                 if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Section("搜索结果") {
-                        if isSearching {
+                    if isSearching && streetResults.isEmpty && cityResults.isEmpty {
+                        Section {
                             HStack {
                                 ProgressView()
-                                Text("正在搜索城市...")
+                                Text("正在搜索街道与城市...")
                                     .foregroundStyle(.secondary)
                             }
-                        } else if let searchError {
+                        }
+                    } else if let searchError, streetResults.isEmpty, cityResults.isEmpty {
+                        Section {
                             Text(searchError)
                                 .foregroundStyle(.red)
                                 .font(.footnote)
-                        } else if searchResults.isEmpty {
-                            Text("未找到匹配城市")
+                        }
+                    } else if streetResults.isEmpty && cityResults.isEmpty {
+                        Section {
+                            Text("未找到匹配的街道或城市")
                                 .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(searchResults) { item in
+                        }
+                    }
+
+                    if !streetResults.isEmpty {
+                        Section("街道 / 地点（公里级精准预报）") {
+                            ForEach(streetResults) { item in
+                                Button {
+                                    Task {
+                                        await viewModel.addMapPlace(
+                                            name: item.name,
+                                            affiliation: item.affiliation,
+                                            coordinate: item.coordinate
+                                        )
+                                        dismiss()
+                                    }
+                                } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack(spacing: 5) {
+                                                Image(systemName: "mappin.and.ellipse")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.teal)
+                                                Text(item.name)
+                                                    .font(.body.weight(.medium))
+                                                    .foregroundStyle(.primary)
+                                            }
+                                            if !item.affiliation.isEmpty {
+                                                Text(item.affiliation)
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        Spacer()
+                                        Image(systemName: "plus.circle.fill")
+                                            .foregroundStyle(.teal)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if !cityResults.isEmpty {
+                        Section("城市 / 区县") {
+                            ForEach(cityResults) { item in
                                 Button {
                                     Task {
                                         await viewModel.addCity(item)
@@ -56,7 +111,7 @@ struct CityManagerView: View {
                         }
                     }
                 } else {
-                    Section("已添加城市") {
+                    Section("已添加地点") {
                         ForEach(viewModel.cities) { city in
                             Button {
                                 viewModel.selectedCityID = city.id
@@ -73,6 +128,14 @@ struct CityManagerView: View {
                                             Text(city.name)
                                                 .font(.headline)
                                                 .foregroundStyle(.primary)
+                                            if city.isStreetLevel ?? false {
+                                                Text("街道级")
+                                                    .font(.system(size: 10, weight: .semibold))
+                                                    .foregroundStyle(.teal)
+                                                    .padding(.horizontal, 5)
+                                                    .padding(.vertical, 1)
+                                                    .background(Capsule().fill(Color.teal.opacity(0.18)))
+                                            }
                                         }
                                         if !city.affiliation.isEmpty {
                                             Text(city.affiliation)
@@ -108,9 +171,9 @@ struct CityManagerView: View {
                     }
                 }
             }
-            .navigationTitle("城市管理")
+            .navigationTitle("地点管理")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: "搜索区县或城市（如：海淀、杭州）")
+            .searchable(text: $searchText, prompt: "搜街道、乡镇、小区或城市（如：三里屯、大司马）")
             .onChange(of: searchText) { _, newValue in
                 searchTask?.cancel()
                 searchTask = Task { await performSearch(query: newValue) }
@@ -126,7 +189,7 @@ struct CityManagerView: View {
                         if viewModel.isLocating {
                             ProgressView()
                         } else {
-                            Label("重新定位", systemImage: "location")
+                            Label("街道定位", systemImage: "location")
                         }
                     }
                 }
@@ -140,21 +203,55 @@ struct CityManagerView: View {
     private func performSearch(query: String) async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            searchResults = []
+            streetResults = []
+            cityResults = []
             searchError = nil
             return
         }
         isSearching = true
         searchError = nil
         do {
-            try await Task.sleep(nanoseconds: 250_000_000)
+            try await Task.sleep(nanoseconds: 280_000_000)
             guard trimmed == searchText.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-            searchResults = try await XiaomiWeatherService.shared.searchCities(query: trimmed)
+
+            async let mapPlaces = searchMapKitStreets(query: trimmed)
+            async let miCities: [XiaomiCityItem] = (try? await XiaomiWeatherService.shared.searchCities(query: trimmed)) ?? []
+
+            let (streets, cities) = await (mapPlaces, miCities)
+            guard !Task.isCancelled else { return }
+            streetResults = streets
+            cityResults = cities
         } catch is CancellationError {
             return
         } catch {
             searchError = "搜索失败：\(error.localizedDescription)"
         }
         isSearching = false
+    }
+
+    private func searchMapKitStreets(query: String) async -> [StreetSearchResult] {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        request.resultTypes = [.address, .pointOfInterest]
+        let search = MKLocalSearch(request: request)
+        do {
+            let response = try await search.start()
+            return response.mapItems.prefix(6).compactMap { item in
+                let p = item.placemark
+                let name = item.name ?? p.thoroughfare ?? p.subLocality ?? ""
+                guard !name.isEmpty else { return nil }
+                let affParts = [p.administrativeArea, p.locality, p.subLocality]
+                    .compactMap { $0 }
+                    .filter { !$0.isEmpty && $0 != name }
+                let aff = Array(NSOrderedSet(array: affParts)).compactMap { $0 as? String }.joined(separator: " · ")
+                return StreetSearchResult(
+                    name: name,
+                    affiliation: aff,
+                    coordinate: p.coordinate
+                )
+            }
+        } catch {
+            return []
+        }
     }
 }
