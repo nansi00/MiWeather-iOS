@@ -32,8 +32,8 @@ final class SharedSnapshotStore {
     static let shared = SharedSnapshotStore()
     static let appGroupID = "group.com.local.miweather"
 
-    private let widgetSnapshotKey = "miweather_widget_snapshot_v1"
-    private let dashboardCacheKeyPrefix = "miweather_dashboard_cache_v2_"
+    private let widgetSnapshotKey = "miweather_widget_snapshot_v2"
+    private let dashboardCacheKeyPrefix = "miweather_dashboard_cache_v3_"
 
     private init() {}
 

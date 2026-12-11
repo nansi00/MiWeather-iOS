@@ -119,9 +119,17 @@ enum WeatherDateParser {
         return f
     }()
 
+    /// 彩云逐小时常见格式：2026-12-11T14:00+08:00（无秒位，ISO8601DateFormatter 无法直接解析）
+    private static let noSecondsISO: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mmXXXXX"
+        return f
+    }()
+
     private static let fallbackDateOnly: DateFormatter = {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
+        f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
         return f
     }()
@@ -132,6 +140,7 @@ enum WeatherDateParser {
         }
         if let d = withFractional.date(from: raw) { return d }
         if let d = standard.date(from: raw) { return d }
+        if let d = noSecondsISO.date(from: raw) { return d }
         if raw.count >= 10, let d = fallbackDateOnly.date(from: String(raw.prefix(10))) { return d }
         return nil
     }

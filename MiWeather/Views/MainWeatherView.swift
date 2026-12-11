@@ -165,11 +165,13 @@ private struct CityWeatherPage: View {
                         onTapSource: onTapSource
                     )
 
-                    MinutelyRainCard(
-                        board: board,
-                        onTapRadar: onTapRadar,
-                        onTapSource: onTapSource
-                    )
+                    if board.hasRainInNext2Hours {
+                        MinutelyRainCard(
+                            board: board,
+                            onTapRadar: onTapRadar,
+                            onTapSource: onTapSource
+                        )
+                    }
 
                     if !board.hourly.isEmpty {
                         HourlyForecastCard(
