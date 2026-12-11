@@ -65,20 +65,90 @@ jobs:
           path: build/MiWeather-unsigned.ipa
           retention-days: 30
 
-      - name: Sync latest IPA to raw mirror branch
+      - name: Sync latest IPA & LCSign source.json to raw mirror branch
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           VERSION=$(grep 'MARKETING_VERSION:' project.yml | head -n 1 | awk -F'"' '{print $2}')
-          [ -z "$VERSION" ] && VERSION="latest"
+          [ -z "$VERSION" ] && VERSION="1.0.0"
+          IPA_SIZE=$(stat -f%z build/MiWeather-unsigned.ipa)
+          NOW_ISO=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          REPO="${{ github.repository }}"
+
           mkdir -p /tmp/ipa-branch
           cp build/MiWeather-unsigned.ipa "/tmp/ipa-branch/MiWeather-v${VERSION}.ipa"
           cp build/MiWeather-unsigned.ipa "/tmp/ipa-branch/MiWeather-latest.ipa"
+
+          python3 - "$VERSION" "$IPA_SIZE" "$NOW_ISO" "$REPO" "/tmp/ipa-branch/source.json" <<'PY'
+          import json, os, sys
+
+          version, size_str, now_iso, repo, out_path = sys.argv[1:6]
+          size = int(size_str)
+          commit_msg = (os.environ.get("COMMIT_MSG") or f"MiWeather v{version} 更新").strip().splitlines()[0]
+          icon_url = f"https://raw.githubusercontent.com/{repo}/main/MiWeather/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          download_url = f"https://raw.githubusercontent.com/{repo}/ipa/MiWeather-v{version}.ipa"
+
+          source = {
+              "name": "米天气 · 专属软件源",
+              "identifier": "com.nansi00.miweather.source",
+              "subtitle": "MiWeather iOS 原生彩云+小米街道级天气（GitHub Actions 自动构建）",
+              "description": "米天气（MiWeather for iOS）官方个人软件源，支持 LCSign / 轻松签 / AltStore / SideStore 一键直装与自动更新。",
+              "iconURL": icon_url,
+              "sourceicon": icon_url,
+              "website": f"https://github.com/{repo}",
+              "tintColor": "#2D88FF",
+              "apps": [
+                  {
+                      "name": "米天气",
+                      "bundleIdentifier": "com.local.miweather",
+                      "developerName": repo.split("/")[0],
+                      "subtitle": "街道级彩云优先 · 彩云雷达 · 桌面与锁屏小组件",
+                      "localizedDescription": "基于彩云公里级格点 + 小米聚合源的原生 SwiftUI iPhone 天气应用：支持街道级精准定位与搜索、每卡片/逐字段来源标注与同屏双源对照、24 小时平滑温度折线与日出日落节点、未来 2 小时分钟级降水倒计时、彩云官方高清雷达动图（GCJ-02 纠偏）、冷启动秒开缓存以及桌面/锁屏小组件。",
+                      "iconURL": icon_url,
+                      "tintColor": "#2D88FF",
+                      "version": version,
+                      "versionDate": now_iso,
+                      "versionDescription": commit_msg,
+                      "downloadURL": download_url,
+                      "size": size,
+                      "minOSVersion": "17.0",
+                      "versions": [
+                          {
+                              "version": version,
+                              "date": now_iso,
+                              "localizedDescription": commit_msg,
+                              "downloadURL": download_url,
+                              "size": size,
+                              "minOSVersion": "17.0",
+                          }
+                      ],
+                  }
+              ],
+              "news": [
+                  {
+                      "title": f"米天气 v{version} 发布",
+                      "identifier": f"miweather-v{version}",
+                      "caption": commit_msg,
+                      "date": now_iso,
+                      "tintColor": "#2D88FF",
+                      "imageURL": icon_url,
+                      "url": f"https://github.com/{repo}",
+                      "notify": False,
+                  }
+              ],
+          }
+
+          with open(out_path, "w", encoding="utf-8") as f:
+              json.dump(source, f, ensure_ascii=False, indent=2)
+          PY
+
           cd /tmp/ipa-branch
           git init
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B ipa
           git add .
-          git commit -m "dist: MiWeather v${VERSION} unsigned IPA"
+          git commit -m "dist: MiWeather v${VERSION} IPA & LCSign source.json"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ipa
 
       - name: Create GitHub Release on Tag
