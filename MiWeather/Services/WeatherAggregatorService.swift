@@ -234,9 +234,9 @@ final class WeatherAggregatorService {
             FieldSourceItem(
                 id: "radar",
                 fieldName: "地图动态雷达",
-                valueSummary: "实况回波瓦片",
-                provider: .rainViewer,
-                detail: "RainViewer 公开全球气象雷达"
+                valueSummary: "彩云官方雷达动图",
+                provider: channel,
+                detail: "彩云天气 wx_share 高清雷达动图（含降雨/空气/台风）"
             )
         ]
 
@@ -426,7 +426,7 @@ final class WeatherAggregatorService {
             FieldSourceItem(id: "uv", fieldName: "紫外线指数", valueSummary: current.uvIndex?.value.map { "\($0)" } ?? "--", provider: uvProvider, detail: curSourceMap["uvIndex"] ?? "小米聚合 · 墨迹"),
             FieldSourceItem(id: "minutely", fieldName: "未来 2 小时降水", valueSummary: "\(minutePoints.count) 分钟", provider: .caiyunV26, detail: "小米服务端聚合的彩云分钟降水"),
             FieldSourceItem(id: "aqi", fieldName: "空气质量 (AQI)", valueSummary: raw.aqi?.aqi?.value.map { "\($0)" } ?? "--", provider: .cnemc, detail: raw.aqi?.src ?? "中国环境监测总站"),
-            FieldSourceItem(id: "radar", fieldName: "地图动态雷达", valueSummary: "实况回波瓦片", provider: .rainViewer, detail: "RainViewer 公开全球气象雷达")
+            FieldSourceItem(id: "radar", fieldName: "地图动态雷达", valueSummary: "彩云官方雷达动图", provider: .caiyunV26, detail: "彩云天气 wx_share 高清雷达动图（含降雨/空气/台风）")
         ]
 
         let attribution = DashboardAttribution(

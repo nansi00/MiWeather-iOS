@@ -1,113 +1,74 @@
 import SwiftUI
-import MapKit
-import Combine
+import WebKit
 
-/// 动态降雨雷达地图页（原生 MapKit + RainViewer 雷达瓦片动画回放）
+/// 彩云天气官方高清雷达动图页（支持降雨雷达 / 空气质量热力图 / 台风路径 / 过去与未来预测时间轴）
 struct RadarMapView: View {
     let city: SavedCity
 
     @Environment(\.dismiss) private var dismiss
-    @State private var host: String = ""
-    @State private var frames: [RainViewerFrame] = []
-    @State private var currentIndex: Int = 0
-    @State private var isPlaying: Bool = true
     @State private var isLoading: Bool = true
-    @State private var errorMessage: String?
+    @State private var loadError: String?
+    @State private var reloadToken: UUID = UUID()
 
-    private let timer = Timer.publish(every: 0.75, on: .main, in: .common).autoconnect()
-
-    private var currentTileURL: String? {
-        guard !host.isEmpty, frames.indices.contains(currentIndex) else { return nil }
-        return frames[currentIndex].tileURLTemplate(host: host)
+    private var radarURL: URL {
+        let lon = String(format: "%.4f", city.longitude)
+        let lat = String(format: "%.4f", city.latitude)
+        return URL(string: "https://caiyunapp.com/wx_share/?#\(lon),\(lat)")!
     }
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .bottom) {
-                RadarMKMapRepresentable(
-                    center: CLLocationCoordinate2D(latitude: city.latitude, longitude: city.longitude),
-                    tileURLTemplate: currentTileURL
+            ZStack {
+                CaiyunRadarWebView(
+                    url: radarURL,
+                    reloadToken: reloadToken,
+                    isLoading: $isLoading,
+                    loadError: $loadError
                 )
                 .ignoresSafeArea(edges: .bottom)
 
-                VStack(spacing: 12) {
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.footnote)
+                if isLoading {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                            .scaleEffect(1.15)
+                            .tint(.white)
+                        Text("正在加载彩云雷达动图...")
+                            .font(.subheadline)
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Capsule().fill(Color.red.opacity(0.75)))
                     }
-
-                    // 底部播放控制条
-                    VStack(spacing: 10) {
-                        HStack {
-                            Button {
-                                isPlaying.toggle()
-                            } label: {
-                                Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                                    .font(.system(size: 34))
-                                    .foregroundStyle(.white)
-                            }
-                            .disabled(frames.isEmpty)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(currentFrameLabel)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                Text("RainViewer 实时降水雷达回波 · 每 10 分钟一帧")
-                                    .font(.caption2)
-                                    .foregroundStyle(.white.opacity(0.72))
-                            }
-                            Spacer()
-
-                            if isLoading {
-                                ProgressView()
-                                    .tint(.white)
-                            }
-                        }
-
-                        if frames.count > 1 {
-                            Slider(
-                                value: Binding(
-                                    get: { Double(currentIndex) },
-                                    set: { newVal in
-                                        isPlaying = false
-                                        currentIndex = min(max(Int(newVal.rounded()), 0), frames.count - 1)
-                                    }
-                                ),
-                                in: 0...Double(frames.count - 1),
-                                step: 1
-                            )
-                            .tint(.cyan)
-                        }
-
-                        // 色阶图例
-                        HStack(spacing: 8) {
-                            Text("小雨")
-                            LinearGradient(
-                                colors: [.cyan.opacity(0.6), .blue, .green, .yellow, .orange, .red, .purple],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                            .frame(height: 6)
-                            .clipShape(Capsule())
-                            Text("暴雨")
-                        }
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.8))
-                    }
-                    .padding(16)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 16)
                     .background(
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .fill(.ultraThinMaterial)
                     )
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 16)
+                }
+
+                if let loadError {
+                    VStack(spacing: 12) {
+                        Image(systemName: "wifi.exclamationmark")
+                            .font(.title)
+                            .foregroundStyle(.white)
+                        Text(loadError)
+                            .font(.footnote)
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                        Button("重新加载") {
+                            self.loadError = nil
+                            self.reloadToken = UUID()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.teal)
+                    }
+                    .padding(20)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(.ultraThinMaterial)
+                    )
+                    .padding(.horizontal, 28)
                 }
             }
-            .navigationTitle("\(city.name) · 降水雷达")
+            .navigationTitle("\(city.name) · 彩云雷达")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -115,105 +76,136 @@ struct RadarMapView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        Task { await loadRadar() }
+                        loadError = nil
+                        reloadToken = UUID()
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
                 }
             }
-            .task {
-                await loadRadar()
-            }
-            .onReceive(timer) { _ in
-                guard isPlaying, frames.count > 1 else { return }
-                currentIndex = (currentIndex + 1) % frames.count
-            }
-        }
-    }
-
-    private var currentFrameLabel: String {
-        guard frames.indices.contains(currentIndex) else {
-            return isLoading ? "正在加载雷达帧..." : "暂无雷达帧"
-        }
-        let f = frames[currentIndex]
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "zh_CN")
-        fmt.dateFormat = "HH:mm"
-        let isLatest = currentIndex == frames.count - 1
-        return "\(fmt.string(from: f.date))" + (isLatest ? "（最新实况）" : "（回放）")
-    }
-
-    private func loadRadar() async {
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-        do {
-            let res = try await RadarService.shared.fetchFrames()
-            host = res.host
-            frames = res.frames
-            currentIndex = max(0, res.frames.count - 1)
-        } catch {
-            errorMessage = "雷达加载失败：\(error.localizedDescription)"
         }
     }
 }
 
-/// UIKit MKMapView 桥接：支持叠加标准 XYZ 雷达瓦片图层
-struct RadarMKMapRepresentable: UIViewRepresentable {
-    let center: CLLocationCoordinate2D
-    let tileURLTemplate: String?
+struct CaiyunRadarWebView: UIViewRepresentable {
+    let url: URL
+    let reloadToken: UUID
+    @Binding var isLoading: Bool
+    @Binding var loadError: String?
 
     func makeCoordinator() -> Coordinator {
-        Coordinator()
+        Coordinator(isLoading: $isLoading, loadError: $loadError)
     }
 
-    func makeUIView(context: Context) -> MKMapView {
-        let map = MKMapView()
-        map.delegate = context.coordinator
-        map.showsUserLocation = true
-        map.showsCompass = true
-        map.showsScale = true
-        map.overrideUserInterfaceStyle = .dark
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
 
-        let region = MKCoordinateRegion(
-            center: center,
-            span: MKCoordinateSpan(latitudeDelta: 3.5, longitudeDelta: 3.5)
-        )
-        map.setRegion(region, animated: false)
+        // 注入温和的页面净化脚本：隐藏外部下载引导/返回跳转按钮与广告容器，保持雷达动图纯净全屏
+        let cleanupJS = """
+        (function() {
+            var style = document.createElement('style');
+            style.textContent = `
+                .rain-map-button[onclick="item(1)"],
+                .map-logo,
+                [id*="baidu"],
+                [class*="download"],
+                [class*="open-app"] {
+                    display: none !important;
+                }
+                body, html {
+                    overscroll-behavior: none;
+                }
+            `;
+            (document.head || document.documentElement).appendChild(style);
+        })();
+        """
+        let script = WKUserScript(source: cleanupJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        config.userContentController.addUserScript(script)
 
-        let pin = MKPointAnnotation()
-        pin.coordinate = center
-        map.addAnnotation(pin)
-        return map
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
+        webView.isOpaque = false
+        webView.backgroundColor = UIColor(red: 0.08, green: 0.12, blue: 0.18, alpha: 1.0)
+        webView.scrollView.bounces = false
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+
+        context.coordinator.lastReloadToken = reloadToken
+        context.coordinator.lastURL = url
+        webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+        return webView
     }
 
-    func updateUIView(_ mapView: MKMapView, context: Context) {
-        guard context.coordinator.lastTemplate != tileURLTemplate else { return }
-        context.coordinator.lastTemplate = tileURLTemplate
-
-        let existing = mapView.overlays.filter { $0 is MKTileOverlay }
-        if let template = tileURLTemplate {
-            let overlay = MKTileOverlay(urlTemplate: template)
-            overlay.canReplaceMapContent = false
-            // RainViewer 免费瓦片最高支持 Zoom 7，设置上限后放大地图仍会自动拉伸显示不白屏
-            overlay.maximumZ = 7
-            mapView.addOverlay(overlay, level: .aboveLabels)
-        }
-        if !existing.isEmpty {
-            mapView.removeOverlays(existing)
-        }
-    }
-
-    final class Coordinator: NSObject, MKMapViewDelegate {
-        var lastTemplate: String?
-
-        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-            if let tile = overlay as? MKTileOverlay {
-                let renderer = MKTileOverlayRenderer(tileOverlay: tile)
-                renderer.alpha = 0.72
-                return renderer
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        if context.coordinator.lastReloadToken != reloadToken || context.coordinator.lastURL != url {
+            context.coordinator.lastReloadToken = reloadToken
+            context.coordinator.lastURL = url
+            DispatchQueue.main.async {
+                self.isLoading = true
+                self.loadError = nil
             }
-            return MKOverlayRenderer(overlay: overlay)
+            webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+        }
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        @Binding var isLoading: Bool
+        @Binding var loadError: String?
+        var lastReloadToken: UUID?
+        var lastURL: URL?
+
+        init(isLoading: Binding<Bool>, loadError: Binding<String?>) {
+            self._isLoading = isLoading
+            self._loadError = loadError
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let targetURL = navigationAction.request.url else {
+                decisionHandler(.allow)
+                return
+            }
+            let scheme = (targetURL.scheme ?? "").lowercased()
+            let host = (targetURL.host ?? "").lowercased()
+
+            // 拦截打开外部 App / 下载页 / 广告页，防止误触跳出雷达图
+            if scheme != "http" && scheme != "https" && scheme != "about" {
+                decisionHandler(.cancel)
+                return
+            }
+            if host.contains("volctracer.com")
+                || host.contains("apps.apple.com")
+                || host.contains("itunes.apple.com")
+                || host.contains("baidustatic.com")
+                || host.contains("pos.baidu.com") {
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            isLoading = true
+            loadError = nil
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            isLoading = false
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            let nsErr = error as NSError
+            if nsErr.code == NSURLErrorCancelled { return }
+            isLoading = false
+            loadError = "雷达图加载失败：\(error.localizedDescription)"
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            let nsErr = error as NSError
+            if nsErr.code == NSURLErrorCancelled { return }
+            isLoading = false
+            loadError = "无法连接到彩云雷达：\(error.localizedDescription)"
         }
     }
 }
