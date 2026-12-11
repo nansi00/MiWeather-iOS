@@ -1,0 +1,49 @@
+{
+    "name":  "米天气 · 专属软件源",
+    "identifier":  "com.nansi00.miweather.source",
+    "subtitle":  "MiWeather iOS 原生彩云+小米街道级天气（GitHub Actions 自动构建）",
+    "description":  "米天气（MiWeather for iOS）官方个人软件源，支持 LCSign / 轻松签 / AltStore / SideStore 一键直装与自动更新。",
+    "iconURL":  "https://raw.githubusercontent.com/nansi00/MiWeather-iOS/main/MiWeather/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+    "sourceicon":  "https://raw.githubusercontent.com/nansi00/MiWeather-iOS/main/MiWeather/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+    "website":  "https://github.com/nansi00/MiWeather-iOS",
+    "tintColor":  "#2D88FF",
+    "apps":  [
+                 {
+                     "name":  "米天气",
+                     "bundleIdentifier":  "com.local.miweather",
+                     "developerName":  "nansi00",
+                     "subtitle":  "街道级彩云优先 · 彩云雷达 · 桌面与锁屏小组件",
+                     "localizedDescription":  "基于彩云公里级格点 + 小米聚合源的原生 SwiftUI iPhone 天气应用：支持街道级精准定位与搜索、每卡片/逐字段来源标注与同屏双源对照、24 小时平滑温度折线与日出日落节点、未来 2 小时分钟级降水倒计时、彩云官方高清雷达动图（GCJ-02 纠偏）、冷启动秒开缓存以及桌面/锁屏小组件。",
+                     "iconURL":  "https://raw.githubusercontent.com/nansi00/MiWeather-iOS/main/MiWeather/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+                     "tintColor":  "#2D88FF",
+                     "version":  "1.3.1",
+                     "versionDate":  "2026-12-11T07:56:53Z",
+                     "versionDescription":  "修复 24 小时温度曲线时间轴显示 00:00 的问题（适配彩云无秒位 ISO 时间）；未来 2 小时无降水时自动隐藏降水卡片；内置桌面与锁屏 WidgetKit 小组件。",
+                     "downloadURL":  "https://raw.githubusercontent.com/nansi00/MiWeather-iOS/ipa/MiWeather-v1.3.1.ipa",
+                     "size":  1003233,
+                     "minOSVersion":  "17.0",
+                     "versions":  [
+                                      {
+                                          "version":  "1.3.1",
+                                          "date":  "2026-12-11T07:56:53Z",
+                                          "localizedDescription":  "修复 24 小时温度曲线时间轴显示 00:00 的问题（适配彩云无秒位 ISO 时间）；未来 2 小时无降水时自动隐藏降水卡片；内置桌面与锁屏 WidgetKit 小组件。",
+                                          "downloadURL":  "https://raw.githubusercontent.com/nansi00/MiWeather-iOS/ipa/MiWeather-v1.3.1.ipa",
+                                          "size":  1003233,
+                                          "minOSVersion":  "17.0"
+                                      }
+                                  ]
+                 }
+             ],
+    "news":  [
+                 {
+                     "title":  "米天气 v1.3.1 发布",
+                     "identifier":  "miweather-v1.3.1",
+                     "caption":  "修复 24 小时时间轴与日出日落节点，无雨自动隐藏分钟降水卡片",
+                     "date":  "2026-12-11T07:56:53Z",
+                     "tintColor":  "#2D88FF",
+                     "imageURL":  "https://raw.githubusercontent.com/nansi00/MiWeather-iOS/main/MiWeather/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+                     "url":  "https://github.com/nansi00/MiWeather-iOS",
+                     "notify":  false
+                 }
+             ]
+}
