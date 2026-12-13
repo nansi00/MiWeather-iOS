@@ -1,0 +1,49 @@
+{
+  "name": "米天气 · 专属软件源",
+  "identifier": "com.nansi00.miweather.source",
+  "subtitle": "MiWeather iOS 原生彩云+小米街道级天气（GitHub Actions 自动构建）",
+  "description": "米天气（MiWeather for iOS）官方个人软件源，支持 LCSign / 轻松签 / AltStore / SideStore 一键直装与自动更新。",
+  "iconURL": "https://raw.githubusercontent.com/nansi00/MiWeather-iOS/main/MiWeather/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "sourceicon": "https://raw.githubusercontent.com/nansi00/MiWeather-iOS/main/MiWeather/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "website": "https://github.com/nansi00/MiWeather-iOS",
+  "tintColor": "#2D88FF",
+  "apps": [
+    {
+      "name": "米天气",
+      "bundleIdentifier": "com.local.miweather",
+      "developerName": "nansi00",
+      "subtitle": "街道级彩云优先 · 彩云雷达 · 桌面与锁屏小组件",
+      "localizedDescription": "基于彩云公里级格点 + 小米聚合源的原生 SwiftUI iPhone 天气应用：支持街道级精准定位与搜索、每卡片/逐字段来源标注与同屏双源对照、24 小时平滑温度折线与日出日落节点、未来 2 小时分钟级降水倒计时、彩云官方高清雷达动图（GCJ-02 纠偏）、冷启动秒开缓存以及桌面/锁屏小组件。",
+      "iconURL": "https://raw.githubusercontent.com/nansi00/MiWeather-iOS/main/MiWeather/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "#2D88FF",
+      "version": "1.3.2",
+      "versionDate": "2026-12-13T09:37:59Z",
+      "versionDescription": "fix(v1.3.2): 修复后台切回自动刷新、下拉刷新被手势取消、HTTP缓存与未来2h/24h视图强制重绘",
+      "downloadURL": "https://raw.githubusercontent.com/nansi00/MiWeather-iOS/ipa/MiWeather-v1.3.2.ipa",
+      "size": 1032271,
+      "minOSVersion": "17.0",
+      "versions": [
+        {
+          "version": "1.3.2",
+          "date": "2026-12-13T09:37:59Z",
+          "localizedDescription": "fix(v1.3.2): 修复后台切回自动刷新、下拉刷新被手势取消、HTTP缓存与未来2h/24h视图强制重绘",
+          "downloadURL": "https://raw.githubusercontent.com/nansi00/MiWeather-iOS/ipa/MiWeather-v1.3.2.ipa",
+          "size": 1032271,
+          "minOSVersion": "17.0"
+        }
+      ]
+    }
+  ],
+  "news": [
+    {
+      "title": "米天气 v1.3.2 发布",
+      "identifier": "miweather-v1.3.2",
+      "caption": "fix(v1.3.2): 修复后台切回自动刷新、下拉刷新被手势取消、HTTP缓存与未来2h/24h视图强制重绘",
+      "date": "2026-12-13T09:37:59Z",
+      "tintColor": "#2D88FF",
+      "imageURL": "https://raw.githubusercontent.com/nansi00/MiWeather-iOS/main/MiWeather/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "url": "https://github.com/nansi00/MiWeather-iOS",
+      "notify": false
+    }
+  ]
+}
