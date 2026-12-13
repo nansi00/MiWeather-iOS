@@ -265,7 +265,9 @@ final class CaiyunWeatherService {
     private var cachedH5Ticket: String?
 
     private let session: URLSession = {
-        let cfg = URLSessionConfiguration.default
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        cfg.urlCache = nil
         cfg.timeoutIntervalForRequest = 14
         cfg.timeoutIntervalForResource = 24
         return URLSession(configuration: cfg)
@@ -293,13 +295,15 @@ final class CaiyunWeatherService {
     private func fetchViaV26(latitude: Double, longitude: Double, token: String) async throws -> CaiyunWeatherResponse {
         let lonStr = String(format: "%.4f", longitude)
         let latStr = String(format: "%.4f", latitude)
-        let urlStr = "https://api.caiyunapp.com/v2.6/\(token)/\(lonStr),\(latStr)/weather?alert=true&dailysteps=15&hourlysteps=72&unit=metric:v2&lang=zh_CN"
+        let ts = Int(Date().timeIntervalSince1970)
+        let urlStr = "https://api.caiyunapp.com/v2.6/\(token)/\(lonStr),\(latStr)/weather?alert=true&dailysteps=15&hourlysteps=72&unit=metric:v2&lang=zh_CN&_t=\(ts)"
         guard let url = URL(string: urlStr) else { throw WeatherServiceError.invalidURL }
 
-        var req = URLRequest(url: url)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 14)
         req.httpMethod = "GET"
         req.setValue("https://caiyunapp.com/", forHTTPHeaderField: "Referer")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
 
         let (data, resp) = try await session.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
@@ -322,12 +326,13 @@ final class CaiyunWeatherService {
             guard let gatewayURL = URL(string: "https://h5.caiyunapp.com/api/") else {
                 throw WeatherServiceError.invalidURL
             }
-            var req = URLRequest(url: gatewayURL)
+            var req = URLRequest(url: gatewayURL, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 14)
             req.httpMethod = "POST"
             req.setValue(h5UA, forHTTPHeaderField: "User-Agent")
             req.setValue("application/json;charset=utf-8", forHTTPHeaderField: "Content-Type")
             req.setValue("https://h5.caiyunapp.com", forHTTPHeaderField: "Origin")
             req.setValue("https://h5.caiyunapp.com/h5", forHTTPHeaderField: "Referer")
+            req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
             req.setValue(ticket, forHTTPHeaderField: "Cookie")
 
             let payload: [String: String] = ["url": targetURL, "method": "GET"]

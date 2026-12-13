@@ -14,6 +14,8 @@ final class WeatherViewModel: ObservableObject {
     @Published var errorMessages: [String: String] = [:]
     @Published var isLocating: Bool = false
     @Published var locationHint: String?
+    @Published var refreshBannerText: String?
+    @Published var refreshBannerIsError: Bool = false
 
     let locationManager = LocationManager()
     private let aggregator = WeatherAggregatorService.shared
@@ -21,6 +23,8 @@ final class WeatherViewModel: ObservableObject {
     private let store = CityStore.shared
     private let cacheStore = SharedSnapshotStore.shared
     private var didInitialBootstrap = false
+    private var lastLocatedAt: Date = .distantPast
+    private var bannerDismissTask: Task<Void, Never>?
 
     init() {
         let saved = store.load()
@@ -49,32 +53,59 @@ final class WeatherViewModel: ObservableObject {
         guard !didInitialBootstrap else { return }
         didInitialBootstrap = true
 
-        await refreshCity(currentCity)
-        await locateAndRefresh(switchToLocated: true)
+        await refreshCity(currentCity, showFeedback: false)
+        await locateAndRefresh(switchToLocated: true, forceFreshLocation: false)
+    }
+
+    /// 每次从后台切回前台或定时触发：数据超过 5 分钟自动刷新，定位城市超过 10 分钟同步更新定位
+    func refreshOnForegroundIfNeeded(force: Bool = false) async {
+        let city = currentCity
+        let existing = dashboards[city.id]
+        let age = existing.map { abs($0.fetchedAt.timeIntervalSinceNow) } ?? .infinity
+        guard force || age >= 300 else { return }
+
+        if city.isCurrentLocation && (force || abs(lastLocatedAt.timeIntervalSinceNow) >= 600) {
+            await locateAndRefresh(switchToLocated: false, forceFreshLocation: force)
+        } else {
+            await refreshCity(city, showFeedback: false)
+        }
+    }
+
+    /// 下拉刷新或手动点刷新：独立非取消 Task 免疫 TabView(.page)+.refreshable 手势取消 Bug
+    func pullToRefresh(city: SavedCity) async {
+        let targetCity = city
+        await Task { @MainActor in
+            if targetCity.isCurrentLocation {
+                await self.locateAndRefresh(switchToLocated: false, forceFreshLocation: true, showFeedback: true)
+            } else {
+                await self.refreshCity(targetCity, showFeedback: true)
+            }
+        }.value
     }
 
     func setSourceMode(_ mode: DataSourceMode) async {
         guard sourceMode != mode else { return }
         sourceMode = mode
         store.saveSourceMode(mode)
-        await refreshCity(currentCity)
+        await refreshCity(currentCity, showFeedback: true)
     }
 
     func updateCustomCaiyunToken(_ token: String) async {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
         customCaiyunToken = trimmed
         store.saveCustomCaiyunToken(trimmed)
-        await refreshCity(currentCity)
+        await refreshCity(currentCity, showFeedback: true)
     }
 
     /// 百米级 GPS 定位 + 系统街道级逆地理编码 + 小米 locationKey 匹配
-    func locateAndRefresh(switchToLocated: Bool) async {
+    func locateAndRefresh(switchToLocated: Bool, forceFreshLocation: Bool = true, showFeedback: Bool = false) async {
         isLocating = true
         locationHint = nil
         defer { isLocating = false }
 
         do {
-            let coord = try await locationManager.requestCurrentCoordinate()
+            let coord = try await locationManager.requestCurrentCoordinate(forceFresh: forceFreshLocation)
+            lastLocatedAt = Date()
 
             async let streetTask = locationManager.reverseGeocodeStreet(latitude: coord.latitude, longitude: coord.longitude)
             async let miGeoTask: SavedCity? = try? await xiaomi.resolveLocation(latitude: coord.latitude, longitude: coord.longitude)
@@ -106,38 +137,59 @@ final class WeatherViewModel: ObservableObject {
             if switchToLocated {
                 selectedCityID = locatedCity.id
             }
-            await refreshCity(locatedCity)
+            await refreshCity(locatedCity, showFeedback: showFeedback)
         } catch {
             locationHint = error.localizedDescription
+            // 定位失败时依然刷新当前已有坐标的天气，不让下拉刷新白跑
+            await refreshCity(currentCity, showFeedback: showFeedback)
         }
     }
 
-    func refreshCity(_ city: SavedCity) async {
+    func refreshCity(_ city: SavedCity, showFeedback: Bool = false) async {
         loadingCityIDs.insert(city.id)
         errorMessages[city.id] = nil
-        defer { loadingCityIDs.remove(city.id) }
+        let mode = sourceMode
+        let token = customCaiyunToken
 
-        do {
-            let board = try await aggregator.fetchDashboard(for: city, mode: sourceMode, customCaiyunToken: customCaiyunToken)
+        // 使用独立非结构化 Task 执行网络请求，防止 SwiftUI .refreshable 取消父 Task 导致请求被中断
+        let fetchResult: Result<WeatherDashboard, Error> = await Task.detached(priority: .userInitiated) {
+            do {
+                let board = try await WeatherAggregatorService.shared.fetchDashboard(for: city, mode: mode, customCaiyunToken: token)
+                return .success(board)
+            } catch {
+                return .failure(error)
+            }
+        }.value
+
+        loadingCityIDs.remove(city.id)
+
+        switch fetchResult {
+        case .success(let board):
             dashboards[city.id] = board
             cacheStore.saveDashboard(board, for: city.id)
             if city.id == currentCity.id || city.isCurrentLocation {
                 cacheStore.saveWidgetSnapshot(from: board)
                 WidgetCenter.shared.reloadAllTimelines()
             }
-        } catch {
+            if showFeedback {
+                showBanner("已更新 · \(WeatherDateParser.formatHour(board.fetchedAt))", isError: false)
+            }
+        case .failure(let error):
             errorMessages[city.id] = error.localizedDescription
+            if showFeedback {
+                showBanner("刷新失败：\(error.localizedDescription)", isError: true)
+            }
         }
     }
 
     func ensureLoaded(cityID: String) async {
         guard let city = cities.first(where: { $0.id == cityID }) else { return }
-        if let existing = dashboards[cityID], abs(existing.fetchedAt.timeIntervalSinceNow) < 600 {
+        if let existing = dashboards[cityID], abs(existing.fetchedAt.timeIntervalSinceNow) < 300 {
             cacheStore.saveWidgetSnapshot(from: existing)
             WidgetCenter.shared.reloadAllTimelines()
             return
         }
-        await refreshCity(city)
+        await refreshCity(city, showFeedback: false)
     }
 
     func addCity(_ item: XiaomiCityItem) async {
@@ -168,7 +220,7 @@ final class WeatherViewModel: ObservableObject {
             store.save(cities)
         }
         selectedCityID = newCity.id
-        await refreshCity(newCity)
+        await refreshCity(newCity, showFeedback: false)
     }
 
     func removeCities(at offsets: IndexSet) {
@@ -193,5 +245,20 @@ final class WeatherViewModel: ObservableObject {
     func moveCities(from source: IndexSet, to destination: Int) {
         cities.move(fromOffsets: source, toOffset: destination)
         store.save(cities)
+    }
+
+    private func showBanner(_ text: String, isError: Bool) {
+        bannerDismissTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.25)) {
+            refreshBannerText = text
+            refreshBannerIsError = isError
+        }
+        bannerDismissTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: isError ? 4_500_000_000 : 2_200_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.25)) {
+                refreshBannerText = nil
+            }
+        }
     }
 }

@@ -407,6 +407,7 @@ final class WeatherAggregatorService {
         let hourlyPrecipList = raw.forecastHourly?.precipitationProbability?.value ?? []
         let hourlyBaseDate = WeatherDateParser.parse(raw.forecastHourly?.temperature?.pubTime) ?? now
 
+        let currentHourStart = cal.dateInterval(of: .hour, for: now)?.start ?? now
         var hourlyPoints: [HourlyPoint] = []
         for idx in 0..<hourlyTempList.count {
             guard let hTemp = hourlyTempList[idx].value else { continue }
@@ -414,10 +415,11 @@ final class WeatherAggregatorService {
             let hDate = WeatherDateParser.parse(windItem?.datetime)
                 ?? cal.date(byAdding: .hour, value: idx, to: hourlyBaseDate)
                 ?? now
+            if hDate < currentHourStart.addingTimeInterval(-300) { continue }
             let hCondCode = idx < hourlyWeatherList.count ? hourlyWeatherList[idx].value : current.weather?.value
 
             hourlyPoints.append(HourlyPoint(
-                id: idx,
+                id: hourlyPoints.count,
                 date: hDate,
                 temperature: hTemp,
                 condition: WeatherConditionInfo.from(code: hCondCode),
@@ -427,6 +429,7 @@ final class WeatherAggregatorService {
                 aqi: idx < hourlyAQIList.count ? hourlyAQIList[idx].value : nil,
                 isNight: checkIsNight(date: hDate, sunrise: todaySunrise, sunset: todaySunset)
             ))
+            if hourlyPoints.count >= 24 { break }
         }
 
         let rawMinutes = raw.minutely?.precipitation?.value ?? []
@@ -541,13 +544,15 @@ final class WeatherAggregatorService {
         let precips = hourly?.precipitation ?? []
         let aqis = hourly?.airQuality?.aqi ?? []
 
+        let currentHourStart = Calendar.current.dateInterval(of: .hour, for: fallbackNow)?.start ?? fallbackNow
         var result: [HourlyPoint] = []
-        let limit = min(temps.count, 24)
-        for idx in 0..<limit {
+        for idx in 0..<temps.count {
             guard let tVal = temps[idx].value?.value else { continue }
             let hDate = WeatherDateParser.parse(temps[idx].datetime)
                 ?? Calendar.current.date(byAdding: .hour, value: idx, to: fallbackNow)
                 ?? fallbackNow
+            // 过滤已过期小时，保证 24 小时轴永远从当前小时起步
+            if hDate < currentHourStart.addingTimeInterval(-300) { continue }
             let sky = idx < skycons.count ? skycons[idx].value : nil
             let cond = WeatherConditionInfo.from(caiyunSkycon: sky)
             let wind = idx < winds.count ? winds[idx] : nil
@@ -563,7 +568,7 @@ final class WeatherAggregatorService {
             }()
 
             result.append(HourlyPoint(
-                id: idx,
+                id: result.count,
                 date: hDate,
                 temperature: tVal,
                 condition: cond,
@@ -573,6 +578,7 @@ final class WeatherAggregatorService {
                 aqi: aqiVal,
                 isNight: isNight
             ))
+            if result.count >= 24 { break }
         }
         return result
     }

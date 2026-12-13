@@ -15,7 +15,8 @@ final class LocationManager: NSObject, ObservableObject {
 
     private let manager = CLLocationManager()
     private let geocoder = CLGeocoder()
-    private var continuation: CheckedContinuation<CLLocationCoordinate2D, Error>?
+    private var continuations: [CheckedContinuation<CLLocationCoordinate2D, Error>] = []
+    private var timeoutTask: Task<Void, Never>?
 
     override init() {
         self.authorizationStatus = manager.authorizationStatus
@@ -25,7 +26,7 @@ final class LocationManager: NSObject, ObservableObject {
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
     }
 
-    func requestCurrentCoordinate() async throws -> CLLocationCoordinate2D {
+    func requestCurrentCoordinate(forceFresh: Bool = false) async throws -> CLLocationCoordinate2D {
         locationError = nil
         let status = manager.authorizationStatus
         authorizationStatus = status
@@ -34,18 +35,44 @@ final class LocationManager: NSObject, ObservableObject {
             throw NSError(domain: "LocationManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "未开启定位权限，可在系统设置中开启或手动搜索街道/城市"])
         }
 
-        if let existing = manager.location, abs(existing.timestamp.timeIntervalSinceNow) < 60 {
+        if !forceFresh, let existing = manager.location, abs(existing.timestamp.timeIntervalSinceNow) < 60 {
             lastCoordinate = existing.coordinate
             return existing.coordinate
         }
 
         return try await withCheckedThrowingContinuation { cont in
-            self.continuation = cont
-            if status == .notDetermined {
-                self.manager.requestWhenInUseAuthorization()
-            } else {
-                self.manager.requestLocation()
+            let shouldStartRequest = self.continuations.isEmpty
+            self.continuations.append(cont)
+
+            if shouldStartRequest {
+                if status == .notDetermined {
+                    self.manager.requestWhenInUseAuthorization()
+                } else {
+                    self.manager.requestLocation()
+                }
+
+                // 8 秒超时保护：防止室内 GPS 信号弱时无限挂起阻断天气刷新
+                self.timeoutTask?.cancel()
+                self.timeoutTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 8_000_000_000)
+                    guard let self, !self.continuations.isEmpty else { return }
+                    if let fallback = self.manager.location?.coordinate ?? self.lastCoordinate {
+                        self.finishContinuations(with: .success(fallback))
+                    } else {
+                        self.finishContinuations(with: .failure(NSError(domain: "LocationManager", code: 2, userInfo: [NSLocalizedDescriptionKey: "定位超时，请稍后重试或手动选择街道"])))
+                    }
+                }
             }
+        }
+    }
+
+    private func finishContinuations(with result: Result<CLLocationCoordinate2D, Error>) {
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        let pending = continuations
+        continuations.removeAll()
+        for cont in pending {
+            cont.resume(with: result)
         }
     }
 
@@ -62,7 +89,6 @@ final class LocationManager: NSObject, ObservableObject {
             let area = p.areasOfInterest?.first ?? ""
             let rawName = p.name ?? ""
 
-            // 优先级：路/街道名 > 商圈/地标 > 区县
             let primary: String
             let streetLevel: Bool
             if !thoroughfare.isEmpty {
@@ -104,14 +130,11 @@ extension LocationManager: CLLocationManagerDelegate {
         Task { @MainActor in
             self.authorizationStatus = status
             if status == .authorizedWhenInUse || status == .authorizedAlways {
-                if self.continuation != nil {
+                if !self.continuations.isEmpty {
                     self.manager.requestLocation()
                 }
             } else if status == .denied || status == .restricted {
-                if let cont = self.continuation {
-                    self.continuation = nil
-                    cont.resume(throwing: NSError(domain: "LocationManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "定位权限被拒绝，可手动搜索街道或城市"]))
-                }
+                self.finishContinuations(with: .failure(NSError(domain: "LocationManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "定位权限被拒绝，可手动搜索街道或城市"])))
             }
         }
     }
@@ -120,19 +143,17 @@ extension LocationManager: CLLocationManagerDelegate {
         guard let coord = locations.last?.coordinate else { return }
         Task { @MainActor in
             self.lastCoordinate = coord
-            if let cont = self.continuation {
-                self.continuation = nil
-                cont.resume(returning: coord)
-            }
+            self.finishContinuations(with: .success(coord))
         }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         Task { @MainActor in
             self.locationError = error.localizedDescription
-            if let cont = self.continuation {
-                self.continuation = nil
-                cont.resume(throwing: error)
+            if let fallback = self.lastCoordinate {
+                self.finishContinuations(with: .success(fallback))
+            } else {
+                self.finishContinuations(with: .failure(error))
             }
         }
     }
